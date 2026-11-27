@@ -13,7 +13,7 @@ En quelques secondes, tu sais combien il y a sur ton compte et où va ton argent
 - **Budgets** : plafond mensuel par catégorie et budget global. La barre est verte, devient orange à 80 % et rouge à 100 %.
 - **Transactions mensuelles** : la case « Chaque mois » répète automatiquement une transaction (loyer, bourse, abonnement…).
 - **Début des mois** : un mois peut commencer le jour où ta paye arrive (ex. octobre commence le 28 septembre). Quand tu saisis un revenu en fin de mois, l'app te propose de faire commencer le mois suivant ce jour-là. Les débuts se modifient ou se suppriment dans les Réglages.
-- **Réglages** (roue en haut à droite) : thème Automatique / Clair / Sombre, fond animé ou fixe, catégories personnalisées, début des mois, export JSON/CSV, import JSON.
+- **Réglages** (roue en haut à droite) : thème Automatique / Clair / Sombre, fond animé ou fixe, catégories personnalisées (29 icônes au choix, ou n'importe quel emoji du clavier avec la case « + »), début des mois, export JSON/CSV, import JSON.
 - **Interface** : police DM Sans, barre d'onglets flottante avec le « + » au centre, fond « en relief » (halos colorés en clair, gris sur fond noir en sombre) qui dérive lentement, fenêtres de saisie qui montent avec un léger rebond et se ferment en les glissant vers le bas, coche animée après un ajout.
 - **PWA** : l'app s'installe sur l'écran d'accueil et fonctionne hors connexion (police comprise). Comme une application, la page ne se zoome pas.
 
@@ -110,7 +110,8 @@ budget_app/
 │   ├── ui.js           Briques d'interface : création d'éléments, feuille, confirmation, toast, ligne glissable
 │   ├── ecrans.js       Rendu des 5 écrans
 │   ├── formulaire.js   Feuilles de saisie : transaction, plafond/objectif, catégorie
-│   └── io.js           Export JSON/CSV, validation de l'import JSON
+│   ├── io.js           Export JSON/CSV, validation de l'import JSON
+│   └── emoji.js        Reconnaît un emoji tapé au clavier (même composé : 🏍️, 🇫🇷, 👨‍👩‍👧)
 └── tests/
     └── calculs.test.js Tests unitaires des fonctions pures
 ```

@@ -2,6 +2,7 @@
 // genererCSV et validerImport sont pures (testables dans Node) ; telecharger utilise le navigateur.
 
 import { MONTANT_MAX } from './money.js';
+import { extraireEmoji } from './emoji.js';
 import { aujourdhui, estDateValide } from './dates.js';
 import { typeDeCategorie, montantDebite } from './calculs.js';
 import { TAUX_FRAIS_DEFAUT } from './pea.js';
@@ -104,7 +105,7 @@ function nettoyerCategorie(c, i) {
   verifier(typeof c.nom === 'string' && c.nom.trim(), `Catégorie n°${i + 1} : nom manquant.`);
   verifier(TYPES_CATEGORIES.includes(c.type), `Catégorie « ${c.nom} » : type inconnu.`);
   const couleur = Number.isInteger(c.couleur) && c.couleur >= 1 && c.couleur <= 8 ? c.couleur : 8;
-  return { id: c.id, nom: c.nom.trim().slice(0, 40), emoji: typeof c.emoji === 'string' && c.emoji ? c.emoji.slice(0, 8) : '📦', type: c.type, couleur };
+  return { id: c.id, nom: c.nom.trim().slice(0, 40), emoji: extraireEmoji(c.emoji) ?? '📦', type: c.type, couleur };
 }
 
 // Vérifie que la catégorie existe et correspond au type (ex. un retrait doit viser un compte d'épargne)

@@ -420,3 +420,21 @@ test('payé avec l’épargne : export CSV et import', () => {
   inconnu.transactions.find((t) => t.id === 'k').payeAvec = 'livret-z';
   assert.equal(io.validerImport(inconnu).ok, false);
 });
+
+/* ----- Emoji tapé au clavier (catégories) ----- */
+const em = await import(R + 'emoji.js');
+test('emoji : reconnaît un emoji, même composé', () => {
+  assert.equal(em.extraireEmoji('🏍️'), '🏍️'); // moto + sélecteur de variante
+  assert.equal(em.extraireEmoji('👨‍👩‍👧'), '👨‍👩‍👧'); // famille (plusieurs emojis reliés)
+  assert.equal(em.extraireEmoji('🇫🇷'), '🇫🇷'); // drapeau
+  assert.equal(em.extraireEmoji('👍🏽'), '👍🏽'); // avec couleur de peau
+  assert.equal(em.extraireEmoji('🛒🏍️'), '🏍️'); // on garde le dernier tapé
+});
+test('emoji : refuse le texte', () => {
+  for (const texte of ['', '   ', 'a', 'Moto', '12', '<b>', null, undefined]) assert.equal(em.extraireEmoji(texte), null);
+});
+test('import : un « emoji » de catégorie qui n’en est pas un est remplacé', () => {
+  const d = structuredClone(donneesIO);
+  d.categories[0].emoji = '<img src=x>';
+  assert.equal(io.validerImport(d).donnees.categories[0].emoji, '📦');
+});

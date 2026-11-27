@@ -7,6 +7,7 @@ import { aujourdhui, estDateValide, nomDuMois, dateLongue, libelleJour } from '.
 import { moisCommencantLe, bornesDebut } from './periodes.js';
 import { fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { typeDeCategorie, ID_COMPTE_EPARGNE } from './calculs.js';
+import { extraireEmoji } from './emoji.js';
 
 // Les trois grandes familles (aussi utilisées pour les catégories)
 const FAMILLES = [['depense', 'Dépense'], ['revenu', 'Revenu'], ['epargne', 'Épargne']];
@@ -345,9 +346,10 @@ export function ouvrirFormulaireMontantCible({ titre, valeur, libelleChamp, aide
 }
 
 // Emojis proposés pour une nouvelle catégorie
+// 29 icônes + la case « + » = 30 cases : 5 rangées complètes de 6
 const EMOJIS = [
   '🍔', '☕', '🍕', '🍺', '🛍️', '👕', '💇', '🎁', '🎬', '🎵', '🏋️', '⚽',
-  '✈️', '🚗', '⛽', '🚲', '🐶', '👶', '💡', '📶', '💻', '🧾', '🏦', '💶',
+  '✈️', '🚗', '⛽', '🚲', '👶', '💡', '📶', '💻', '🧾', '🏦', '💶',
   '📈', '🤝', '🎨', '🍼', '🌱', '❤️',
 ];
 
@@ -359,8 +361,24 @@ const EMOJIS = [
  */
 export function ouvrirFormulaireCategorie({ type, nomExiste, surValider }) {
   const boutonValider = creer('button', { type: 'submit', class: 'bouton bouton--plein' }, 'Créer la catégorie');
+  // Première case : « ton emoji », tapé avec le clavier emoji du téléphone
+  const choixPerso = creer('input', { type: 'radio', name: 'emoji', id: 'emoji-perso', value: '', 'aria-label': 'Mon emoji' });
+  const champPerso = creer('input', {
+    class: 'emoji__saisie', id: 'champ-emoji', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    placeholder: '+', 'aria-label': 'Choisir un emoji avec le clavier',
+  });
+  champPerso.addEventListener('input', () => {
+    const emoji = extraireEmoji(champPerso.value);
+    champPerso.value = emoji ?? ''; // on ne garde que le dernier emoji tapé (pas de texte)
+    choixPerso.value = emoji ?? '';
+    if (emoji) choixPerso.checked = true;
+  });
+  // Toucher la case suffit pour la choisir (si elle contient déjà un emoji)
+  champPerso.addEventListener('focus', () => { if (choixPerso.value) choixPerso.checked = true; });
   const grilleEmojis = creer('fieldset', { class: 'emojis', id: 'emojis' },
     creer('legend', { class: 'champ__label' }, 'Icône'),
+    creer('p', { class: 'aide emojis__aide' }, 'Choisis-en une, ou touche « + » et prends n’importe quel emoji de ton clavier.'),
+    creer('div', { class: 'emoji emoji--perso' }, choixPerso, champPerso),
     EMOJIS.map((emoji, i) => creer('div', { class: 'emoji' },
       creer('input', { type: 'radio', name: 'emoji', id: `emoji-${i}`, value: emoji, checked: i === 0 }),
       creer('label', { for: `emoji-${i}` }, emoji))));
@@ -391,6 +409,10 @@ export function ouvrirFormulaireCategorie({ type, nomExiste, surValider }) {
     }
     if (nomExiste(nom, typeChoisi)) {
       afficherErreur(formulaire, { erreur: `La catégorie « ${nom} » existe déjà.`, champ: 'champ-nom' });
+      return;
+    }
+    if (!donnees.get('emoji')) {
+      afficherErreur(formulaire, { erreur: 'Tape un emoji dans la case « + », ou choisis une icône.', champ: 'champ-emoji' });
       return;
     }
     boutonValider.disabled = true;
