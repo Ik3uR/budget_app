@@ -95,9 +95,9 @@ const donneesIO = {
 };
 test('export CSV', () => {
   const lignes = io.genererCSV(donneesIO).split('\r\n');
-  assert.equal(lignes[0], '﻿Date;Mois;Type;Catégorie;Montant (€);Dont frais (€);Note;Mensuelle');
-  assert.equal(lignes[1], "2026-10-01;2026-10;Revenu;Job;800,00;;'=SOMME(A1);oui"); // formule neutralisée
-  assert.equal(lignes[2], '2026-10-05;2026-10;Dépense;Courses;-18,90;;"Lidl; ""promo""";non'); // guillemets échappés
+  assert.equal(lignes[0], '﻿Date;Mois;Type;Catégorie;Montant (€);Dont frais (€);Note;Mensuelle;Payé avec');
+  assert.equal(lignes[1], "2026-10-01;2026-10;Revenu;Job;800,00;;'=SOMME(A1);oui;"); // formule neutralisée
+  assert.equal(lignes[2], '2026-10-05;2026-10;Dépense;Courses;-18,90;;"Lidl; ""promo""";non;'); // guillemets échappés
 });
 test('import : export JSON puis réimport identique', () => {
   const r = io.validerImport(JSON.parse(io.genererJSON(donneesIO)));
@@ -153,8 +153,8 @@ const donneesEpargne = {
 };
 test('épargne : CSV et aller-retour JSON', () => {
   const lignes = io.genererCSV(donneesEpargne).split('\r\n');
-  assert.equal(lignes[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,00;;;non');
-  assert.equal(lignes[2], '2026-10-07;2026-10;Épargne (retrait);Livret A;10,00;;;non');
+  assert.equal(lignes[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,00;;;non;');
+  assert.equal(lignes[2], '2026-10-07;2026-10;Épargne (retrait);Livret A;10,00;;;non;');
   const r = io.validerImport(JSON.parse(io.genererJSON(donneesEpargne)));
   assert.equal(r.ok, true);
   assert.deepEqual(r.donnees, donneesEpargne);
@@ -304,7 +304,7 @@ test('PEA : frais de versement (1 %)', () => {
 test('CSV et import : frais de versement', () => {
   const fichier = structuredClone(donneesEpargne);
   fichier.transactions[0].frais = 50; // versement de 50 € + 0,50 € de frais
-  assert.equal(io.genererCSV(fichier).split('\r\n')[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,50;0,50;;non');
+  assert.equal(io.genererCSV(fichier).split('\r\n')[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,50;0,50;;non;');
   assert.equal(io.validerImport(fichier).donnees.transactions[0].frais, 50);
   fichier.transactions[0].frais = -3; // invalide : ignoré
   assert.equal('frais' in io.validerImport(fichier).donnees.transactions[0], false);
@@ -367,4 +367,56 @@ test('mode discret : tous les montants sont masqués, sauf dans les formulaires'
     m.definirMasquage(false);
   }
   assert.equal(m.formaterMontant(1250).replace(/\s/g, ' '), '12,50 €');
+});
+
+/* ----- Dépense payée avec l'épargne (ex. le casque de la moto) ----- */
+const casque = { id: 'k', type: 'depense', montant: 30000, categorieId: 'autre', date: '2026-11-20', note: 'Casque', payeAvec: 'epargne' };
+const mouvementsMoto = [
+  { id: 'v', type: 'epargne', montant: 15000, categorieId: 'epargne', date: '2026-11-03' },
+  { id: 'l', type: 'depense', montant: 4500, categorieId: 'logement', date: '2026-11-05' },
+  { id: 's', type: 'revenu', montant: 100000, categorieId: 'job', date: '2026-11-01' },
+  casque,
+];
+
+test('payé avec l’épargne : hors budget du mois, mais bien retiré du compte', () => {
+  const totaux = c.calculerTotaux(mouvementsMoto);
+  assert.equal(totaux.depenses, 4500); // le casque n'est pas une dépense du mois
+  assert.equal(totaux.solde, 100000 - 4500 - 15000);
+  assert.equal(c.calculerSoldeCumule(mouvementsMoto, '2026-11'), totaux.solde);
+  assert.deepEqual(c.calculerTotalParCategorie(mouvementsMoto).map((t) => t.categorieId), ['logement']);
+  const soldes = c.calculerSoldesEpargne(mouvementsMoto, { soldesInitiaux: { epargne: 125000 } });
+  assert.equal(soldes.get('epargne'), 125000 + 15000 - 30000);
+  // idExclu : en modifiant le casque, on ne le compte pas deux fois
+  assert.equal(c.calculerSoldesEpargne(mouvementsMoto, { soldesInitiaux: { epargne: 125000 }, idExclu: 'k' }).get('epargne'), 140000);
+});
+
+test('payé avec l’épargne : compté comme « déjà utilisé » pour l’objectif', () => {
+  assert.equal(c.calculerUtilise(mouvementsMoto, 'epargne'), 30000);
+  assert.equal(c.calculerUtilise(mouvementsMoto, 'epargne', '2026-11-19'), 0); // pas encore acheté à cette date
+  assert.equal(c.calculerUtilise(mouvementsMoto, 'pea'), 0);
+});
+
+test('payé avec l’épargne : recopié par les transactions mensuelles', () => {
+  const modele = { id: 'm', type: 'depense', montant: 2000, categorieId: 'autre', jour: 5, note: '', dernierMois: '2026-10', payeAvec: 'epargne' };
+  const { nouvelles } = c.genererOccurrences([modele], '2026-11-10');
+  assert.equal(nouvelles.length, 1);
+  assert.equal(nouvelles[0].payeAvec, 'epargne');
+});
+
+test('payé avec l’épargne : export CSV et import', () => {
+  const donnees = structuredClone(donneesIO);
+  donnees.categories.push({ id: 'epargne', nom: 'Épargne', emoji: '🏦', type: 'epargne', couleur: 1 });
+  donnees.transactions.push({ id: 'k', type: 'depense', montant: 30000, categorieId: 'courses', date: '2026-10-20', note: '', recurrenteId: null, creeLe: 3, payeAvec: 'epargne' });
+  const derniere = io.genererCSV(donnees).split('\r\n')[3];
+  assert.equal(derniere, '2026-10-20;2026-10;Dépense;Courses;-300,00;;;non;Épargne');
+  const r = io.validerImport(JSON.parse(io.genererJSON(donnees)));
+  assert.equal(r.ok, true);
+  assert.equal(r.donnees.transactions.find((t) => t.id === 'k').payeAvec, 'epargne');
+  // Refusé : un revenu « payé avec l'épargne », ou un compte qui n'existe pas
+  const revenu = structuredClone(donnees);
+  revenu.transactions.find((t) => t.id === 'a').payeAvec = 'epargne';
+  assert.equal(io.validerImport(revenu).ok, false);
+  const inconnu = structuredClone(donnees);
+  inconnu.transactions.find((t) => t.id === 'k').payeAvec = 'livret-z';
+  assert.equal(io.validerImport(inconnu).ok, false);
 });

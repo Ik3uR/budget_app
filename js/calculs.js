@@ -40,8 +40,13 @@ export function typeDeCategorie(typeTransaction) {
 
 // Calcule revenus, dépenses, épargne nette (versements − retraits), frais de versement et solde disponible.
 // Les frais (ex. 1 % sur un versement PEA) ne vont pas sur le compte d'épargne mais sortent bien du budget.
+// Dépense payée avec l'épargne (champ « payeAvec » = id du compte) : l'argent ne sort pas du budget du mois
+export function estPayeeParEpargne(transaction) {
+  return transaction.type === 'depense' && Boolean(transaction.payeAvec);
+}
+
 export function calculerTotaux(transactions) {
-  const total = (type) => somme(transactions.filter((t) => t.type === type));
+  const total = (type) => somme(transactions.filter((t) => t.type === type && !estPayeeParEpargne(t)));
   const revenus = total('revenu');
   const depenses = total('depense');
   const epargne = total('epargne') - total('retrait');
@@ -61,7 +66,13 @@ export function calculerSoldesEpargne(transactions, { dateLimite = '9999-12-31',
   // On part du solde de départ de chaque compte, puis on ajoute les versements et retire les retraits
   const soldes = new Map(Object.entries(soldesInitiaux));
   for (const t of transactions) {
-    if (!estEpargne(t.type) || t.date > dateLimite || t.id === idExclu) continue;
+    if (t.date > dateLimite || t.id === idExclu) continue;
+    // Une dépense payée avec l'épargne fait baisser le compte qui l'a payée
+    if (estPayeeParEpargne(t)) {
+      soldes.set(t.payeAvec, (soldes.get(t.payeAvec) ?? 0) - t.montant);
+      continue;
+    }
+    if (!estEpargne(t.type)) continue;
     const signe = t.type === 'epargne' ? 1 : -1;
     soldes.set(t.categorieId, (soldes.get(t.categorieId) ?? 0) + signe * t.montant);
   }
@@ -78,12 +89,17 @@ export function calculerSoldeCumule(transactions, mois, debuts = {}) {
 export function calculerTotalParCategorie(transactions, type = 'depense') {
   const totaux = new Map();
   for (const t of transactions) {
-    if (t.type !== type) continue;
+    if (t.type !== type || estPayeeParEpargne(t)) continue; // payée avec l'épargne : hors budget du mois
     totaux.set(t.categorieId, (totaux.get(t.categorieId) ?? 0) + t.montant);
   }
   return [...totaux.entries()]
     .map(([categorieId, total]) => ({ categorieId, total }))
     .sort((a, b) => b.total - a.total);
+}
+
+// Ce qui a déjà été dépensé avec un compte d'épargne (jusqu'à une date) : compte dans l'objectif
+export function calculerUtilise(transactions, compteId, dateLimite = '9999-12-31') {
+  return somme(transactions.filter((t) => estPayeeParEpargne(t) && t.payeAvec === compteId && t.date <= dateLimite));
 }
 
 // Pourcentage entier de « partie » par rapport à « tout » (0 si tout vaut 0)
@@ -135,6 +151,7 @@ export function genererOccurrences(recurrentes, dateDuJour) {
         note: modele.note,
         recurrenteId: modele.id,
         ...(modele.frais ? { frais: modele.frais } : {}), // frais de versement (PEA), s'il y en a
+        ...(modele.payeAvec ? { payeAvec: modele.payeAvec } : {}), // payée avec l'épargne
       });
       derniersMois[modele.id] = mois;
       mois = decalerMois(mois, 1);
@@ -145,8 +162,10 @@ export function genererOccurrences(recurrentes, dateDuJour) {
 
 // Compte combien de transactions et de modèles récurrents utilisent une catégorie
 export function compterUtilisations(categorieId, donnees) {
-  const transactions = donnees.transactions.filter((t) => t.categorieId === categorieId).length;
-  const recurrentes = donnees.recurrentes.filter((r) => r.categorieId === categorieId).length;
+  // Un compte d'épargne est aussi « utilisé » par les dépenses payées avec lui
+  const utilise = (t) => t.categorieId === categorieId || t.payeAvec === categorieId;
+  const transactions = donnees.transactions.filter(utilise).length;
+  const recurrentes = donnees.recurrentes.filter(utilise).length;
   return { transactions, recurrentes, total: transactions + recurrentes };
 }
 

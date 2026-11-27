@@ -57,6 +57,19 @@ export function creerBarreProgression(proportion, couleur, libelleAccessible) {
   return dessinerBarre(proportion, couleur, libelleAccessible);
 }
 
+// Barre d'objectif en deux parties : ce qui a déjà été dépensé pour le projet (teinte claire, à gauche)
+// puis ce qui est encore de côté (couleur pleine). Les proportions sont exprimées de 0 à 1.
+export function creerBarreObjectif(partUtilisee, partDeCote, couleur, libelleAccessible) {
+  const total = Math.min(1, partUtilisee + partDeCote);
+  const svg = dessinerBarre(total, couleur, libelleAccessible);
+  const largeurUtilisee = Math.min(total, partUtilisee) * 100;
+  if (largeurUtilisee > 0) {
+    // Posée par-dessus le début de la barre pleine, en plus clair
+    svg.append(creerSvg('rect', { class: 'barre-svg__utilise', x: 0, y: 0, width: `${largeurUtilisee}%`, height: HAUTEUR_BARRE, rx: 4 }));
+  }
+  return svg;
+}
+
 // Couleur et libellé associés à chaque niveau de budget (la couleur n'est jamais seule)
 const NIVEAUX = {
   ok: { couleur: 'var(--etat-ok)', symbole: '✓', libelle: 'Dans le budget' },

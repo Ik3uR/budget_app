@@ -91,7 +91,7 @@ function creerPastilles(categories, famille, categorieChoisie) {
 }
 
 // Date, note et « Chaque mois » : trois petites pastilles sur une ligne
-function creerOptions(date, note, cochee) {
+function creerOptions(date, note, cochee, payeEpargne, estDepense) {
   // Date : le vrai champ date est invisible, posé sur la pastille ; le toucher ouvre le calendrier du téléphone
   const texteDate = creer('span', {}, libelleJour(date));
   const champDate = creer('input', { class: 'puce__date', type: 'date', id: 'champ-date', name: 'date', value: date, required: true, 'aria-label': 'Date' });
@@ -120,7 +120,11 @@ function creerOptions(date, note, cochee) {
       boutonNote,
       creer('label', { class: 'puce puce--case', title: 'Ajoutée automatiquement chaque mois, à la même date' },
         creer('input', { type: 'checkbox', name: 'chaqueMois', checked: cochee }),
-        'Chaque mois')),
+        'Chaque mois'),
+      // Dépense seulement : l'argent sort du compte Épargne au lieu du budget du mois
+      creer('label', { class: 'puce puce--case options__epargne', hidden: !estDepense },
+        creer('input', { type: 'checkbox', name: 'payeEpargne', checked: payeEpargne }),
+        'Payé avec l’épargne')),
     champNote);
 }
 
@@ -170,6 +174,8 @@ function lireFormulaire(formulaire) {
       date,
       note: donnees.get('note').trim(),
       chaqueMois: donnees.get('chaqueMois') === 'on',
+      // Dépense payée avec l'épargne : id du compte ; sinon undefined (le champ disparaît à l'enregistrement en JSON)
+      payeAvec: type === 'depense' && donnees.get('payeEpargne') === 'on' ? ID_COMPTE_EPARGNE : undefined,
     },
   };
 }
@@ -220,7 +226,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     creer('p', { class: 'info-frais', 'aria-live': 'polite', hidden: true }),
     selecteurSens,
     creerPastilles(categories, famille, initial.categorieId ?? categorieParDefaut(famille)),
-    creerOptions(initial.date, initial.note, estRecurrente),
+    creerOptions(initial.date, initial.note, estRecurrente, Boolean(initial.payeAvec), famille === 'depense'),
     creer('p', { class: 'erreur', role: 'alert', hidden: true }),
     creerPave(saisie),
     creer('div', { class: 'feuille__actions' },
@@ -251,6 +257,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     if (name === 'type') {
       formulaire.querySelector('#pastilles').replaceWith(creerPastilles(categories, value, categorieParDefaut(value)));
       selecteurSens.hidden = value !== 'epargne';
+      formulaire.querySelector('.options__epargne').hidden = value !== 'depense';
     }
     if (name === 'type' || name === 'sens') boutonValider.textContent = libelleBouton(modification, typeSaisi(formulaire));
     if (name === 'categorie') centrerCategorie(formulaire, true);

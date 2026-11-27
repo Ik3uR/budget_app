@@ -1095,6 +1095,34 @@ svg {
   color: var(--texte-2);
 }
 
+/* Objectif : la partie « déjà utilisée » (achats payés avec l'épargne) est la même barre, éclaircie */
+.barre-svg__utilise { fill: #ffffff; opacity: 0.55; }
+:root[data-theme="dark"] .barre-svg__utilise { fill: #000000; }
+
+.objectif__legende {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  color: var(--heros-texte-2, var(--texte-2));
+}
+
+/* Petits points de légende : plein = de côté, estompé = déjà utilisé */
+.objectif__point {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--heros-texte, var(--texte));
+}
+
+.objectif__point--utilise {
+  margin-left: 8px;
+  opacity: 0.4;
+}
+
 /* ---------- 21. PEA ---------- */
 .pea {
   display: flex;
@@ -1768,7 +1796,11 @@ body::after {
 
 /* Options : Aujourd'hui · Note · Chaque mois */
 .options { margin-bottom: 6px; }
-.options__puces { display: flex; gap: 6px; }
+/* Les options restent sur une ligne ; si elles dépassent de l'écran, la ligne défile sur le côté (comme les catégories) */
+.options__puces { display: flex; gap: 6px; margin: 0 -20px; padding: 4px 20px; overflow-x: auto; scrollbar-width: none; }
+.options__puces::-webkit-scrollbar { display: none; }
+.options__puces .puce { flex-shrink: 0; }
+.options__puces .puce[hidden] { display: none; } /* « Payé avec l'épargne » : seulement pour une dépense */
 .puce {
   position: relative;
   display: inline-flex;

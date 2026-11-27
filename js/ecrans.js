@@ -13,9 +13,9 @@ import { finPeriode, bornesDebut } from './periodes.js';
 import {
   transactionsDuMois, calculerTotaux, calculerSoldeCumule, calculerTotalParCategorie,
   calculerEtatBudget, pourcentage, grouperParJour, categoriesUtilisees, compterUtilisations,
-  calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE,
+  calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE, estPayeeParEpargne, calculerUtilise,
 } from './calculs.js';
-import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreProgression, creerGraphiqueEvolution } from './charts.js';
+import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreObjectif, creerGraphiqueEvolution } from './charts.js';
 
 /* ===================== Outils communs ===================== */
 
@@ -217,6 +217,8 @@ function noteTransaction(transaction) {
   let texte = transaction.note;
   if (!texte && transaction.type === 'epargne') texte = 'Mis de côté';
   if (!texte && transaction.type === 'retrait') texte = 'Retiré de l’épargne';
+  // Payée avec l'épargne : on le rappelle (elle ne compte pas dans le budget du mois)
+  if (estPayeeParEpargne(transaction)) texte = texte ? `${texte} · via l’épargne` : 'Payé avec l’épargne';
   // Les frais de versement (PEA) sont rappelés pour expliquer le montant débité
   if (transaction.frais) texte = `${texte} · dont ${formaterMontant(transaction.frais)} de frais`;
   return texte;
@@ -239,7 +241,8 @@ function ligneTransaction(transaction, categorie, actions) {
           icone('M17 2l4 4-4 4', 'M3 11V9a3 3 0 0 1 3-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 0 1-3 3H3'),
           creer('span', { class: 'visuellement-cache' }, ' (chaque mois)'))),
       noteTransaction(transaction) && creer('span', { class: 'ligne-transaction__note' }, noteTransaction(transaction))),
-    creer('span', { class: `ligne-transaction__montant montant ${CLASSES_MONTANT[transaction.type]}` },
+    // Payée avec l'épargne : montant en gris, comme les autres mouvements d'épargne (hors budget du mois)
+    creer('span', { class: `ligne-transaction__montant montant ${estPayeeParEpargne(transaction) ? 'montant--epargne' : CLASSES_MONTANT[transaction.type]}` },
       formaterMontantSigne(montantDebite(transaction), transaction.type)),
     ));
   return rendreGlissable(ligne, {
@@ -255,7 +258,8 @@ function groupeJour(groupe, categorie, actions) {
   return creer('section', { class: 'jour' },
     creer('h2', { class: 'jour__titre' },
       creer('span', {}, libelleJour(groupe.date)),
-      creer('span', { class: 'montant' }, formaterMontantSigne(Math.abs(groupe.solde), groupe.solde >= 0 ? 'revenu' : 'depense'))),
+      // Total du jour pour le budget ; rien si 0 (ex. un jour avec seulement un achat payé avec l'épargne)
+      groupe.solde !== 0 && creer('span', { class: 'montant' }, formaterMontantSigne(Math.abs(groupe.solde), groupe.solde >= 0 ? 'revenu' : 'depense'))),
     creer('ul', { class: 'liste carte' },
       groupe.transactions.map((t) => ligneTransaction(t, categorie(t.categorieId), actions))),
   );
@@ -472,7 +476,8 @@ export function rendreReglages(conteneur, { donnees, preferences, actions }) {
 
 /* ===================== Épargne ===================== */
 
-// Mouvement net d'un compte sur le mois : versements − retraits (hors frais)
+// Mouvement net d'un compte sur le mois : versements − retraits (hors frais).
+// Les achats payés avec l'épargne n'y comptent pas : ce sont des dépenses, pas des mouvements d'épargne
 function netDuMoisPour(duMois, compteId) {
   let net = 0;
   for (const t of duMois) {
@@ -491,7 +496,7 @@ function puceDuMois(mois, net) {
 }
 
 // Carte « héros » du compte épargne : solde en grand, mouvement du mois, objectif, boutons rapides
-function carteCompteEpargne(compte, solde, soldeInitial, objectif, net, mois, actions) {
+function carteCompteEpargne(compte, solde, soldeInitial, objectif, utilise, net, mois, actions) {
   return creer('div', { class: 'carte carte-solde heros' },
     creer('div', { class: 'heros__entete' },
       creer('p', { class: 'carte-solde__label' }, `${compte.emoji} Compte épargne`),
@@ -499,7 +504,7 @@ function carteCompteEpargne(compte, solde, soldeInitial, objectif, net, mois, ac
     creer('p', { class: 'carte-solde__montant montant' }, montantAvecCentimes(formaterMontant(solde))),
     creer('div', { class: 'heros__mois' }, puceDuMois(mois, net)),
     objectif
-      ? creer('div', { class: 'heros__objectif' }, blocObjectif(solde, objectif, 'var(--heros-texte)', compte.nom))
+      ? creer('div', { class: 'heros__objectif' }, blocObjectif(solde, objectif, utilise, 'var(--heros-texte)', compte.nom))
       : creer('button', { type: 'button', class: 'heros__lien heros__lien--bloc', onclick: () => actions.modifierCompte(compte.id) },
         soldeInitial ? '+ Fixer un objectif' : '+ Indiquer le solde actuel et un objectif'),
     creer('div', { class: 'heros__actions' },
@@ -508,15 +513,22 @@ function carteCompteEpargne(compte, solde, soldeInitial, objectif, net, mois, ac
   );
 }
 
-// Bloc objectif d'un compte : barre de progression + « 32 % · reste 680 € »
-function blocObjectif(solde, objectif, couleur, nom) {
-  const atteint = solde >= objectif;
-  const pourcent = pourcentage(Math.max(solde, 0), objectif);
+// Bloc objectif d'un compte : barre de progression + « 57 % de 3 000 € · reste 1 300 € ».
+// utilise : ce qui a déjà été dépensé pour le projet avec ce compte (ex. le casque) : ça compte comme avancé
+function blocObjectif(solde, objectif, utilise, couleur, nom) {
+  const deCote = Math.max(solde, 0);
+  const avance = deCote + utilise;
+  const atteint = avance >= objectif;
+  const pourcent = pourcentage(avance, objectif);
   return creer('span', { class: 'objectif' },
-    creerBarreProgression(Math.max(solde, 0) / objectif, couleur, `${nom} : ${pourcent} % de l’objectif`),
+    creerBarreObjectif(utilise / objectif, deCote / objectif, couleur, `${nom} : ${pourcent} % de l’objectif`),
     creer('span', { class: 'objectif__pied' },
       creer('span', {}, `${pourcent} % de ${formaterMontantCourt(objectif)}`),
-      creer('span', { class: 'montant' }, atteint ? 'Objectif atteint 🎉' : `Reste ${formaterMontantCourt(objectif - solde)}`)));
+      creer('span', { class: 'montant' }, atteint ? 'Objectif atteint 🎉' : `Reste ${formaterMontantCourt(objectif - avance)}`)),
+    // Légende, seulement s'il y a déjà eu des dépenses pour le projet
+    utilise > 0 && creer('span', { class: 'objectif__legende' },
+      creer('span', { class: 'objectif__point' }), `${formaterMontantCourt(deCote)} de côté`,
+      creer('span', { class: 'objectif__point objectif__point--utilise' }), `${formaterMontantCourt(utilise)} déjà utilisés`));
 }
 
 // Écran Épargne : deux cartes séparées, le compte épargne puis le PEA (ce ne sont pas les mêmes placements)
@@ -529,7 +541,7 @@ export function rendreEpargne(conteneur, { donnees, mois, actions }) {
   const resume = pea ? resumerPea(pea, donnees.transactions, donnees.soldesInitiaux[pea.compteId] ?? 0, fin) : null;
   remplir(conteneur,
     carteCompteEpargne(compte, soldes.get(ID_COMPTE_EPARGNE) ?? 0, donnees.soldesInitiaux[ID_COMPTE_EPARGNE],
-      donnees.objectifs[ID_COMPTE_EPARGNE], netDuMoisPour(duMois, ID_COMPTE_EPARGNE), mois, actions),
+      donnees.objectifs[ID_COMPTE_EPARGNE], calculerUtilise(donnees.transactions, ID_COMPTE_EPARGNE, fin), netDuMoisPour(duMois, ID_COMPTE_EPARGNE), mois, actions),
     sectionPea(donnees, resume, netDuMoisPour(duMois, pea?.compteId), actions),
   );
 }

@@ -54,7 +54,7 @@ function centimesCSV(centimes) {
 // Produit un CSV (séparateur « ; », virgule décimale) que Excel et LibreOffice ouvrent directement
 export function genererCSV(donnees) {
   const categories = new Map(donnees.categories.map((c) => [c.id, c.nom]));
-  const entete = ['Date', 'Mois', 'Type', 'Catégorie', 'Montant (€)', 'Dont frais (€)', 'Note', 'Mensuelle'];
+  const entete = ['Date', 'Mois', 'Type', 'Catégorie', 'Montant (€)', 'Dont frais (€)', 'Note', 'Mensuelle', 'Payé avec'];
   const lignes = [...donnees.transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || a.creeLe - b.creeLe)
     .map((t) => [
@@ -66,6 +66,7 @@ export function genererCSV(donnees) {
       t.frais ? centimesCSV(t.frais) : '',
       champCSV(t.note ?? ''),
       t.recurrenteId ? 'oui' : 'non',
+      t.payeAvec ? champCSV(categories.get(t.payeAvec) ?? 'Épargne') : '', // dépense payée avec l'épargne
     ].join(';'));
   // ﻿ (BOM) : indique à Excel que le fichier est en UTF-8 (sinon « Dépense » devient « DÃ©pense »)
   return `﻿${[entete.join(';'), ...lignes].join('\r\n')}\r\n`;
@@ -112,6 +113,14 @@ function verifierCategorie(element, nom, typesCategories) {
   verifier(typesCategories.get(element.categorieId) === typeDeCategorie(element.type), `${nom} : catégorie d'un autre type.`);
 }
 
+// « Payé avec l'épargne » : seulement sur une dépense, et vers un compte d'épargne existant
+function verifierPayeAvec(element, nom, typesCategories) {
+  if (element.payeAvec === undefined || element.payeAvec === null) return {};
+  verifier(element.type === 'depense', `${nom} : seule une dépense peut être payée avec l'épargne.`);
+  verifier(typesCategories.get(element.payeAvec) === 'epargne', `${nom} : compte d'épargne inconnu.`);
+  return { payeAvec: element.payeAvec };
+}
+
 // Valide et nettoie une transaction importée
 function nettoyerTransaction(t, i, typesCategories) {
   const nom = `Transaction n°${i + 1}`;
@@ -130,6 +139,7 @@ function nettoyerTransaction(t, i, typesCategories) {
     recurrenteId: typeof t.recurrenteId === 'string' ? t.recurrenteId : null,
     creeLe: Number.isFinite(t.creeLe) ? t.creeLe : 0,
     ...(estMontant(t.frais) ? { frais: t.frais } : {}), // frais de versement éventuels (PEA)
+    ...verifierPayeAvec(t, nom, typesCategories),
   };
 }
 
@@ -146,6 +156,7 @@ function nettoyerRecurrente(r, i, typesCategories) {
     id: r.id, type: r.type, montant: r.montant, categorieId: r.categorieId, jour: r.jour,
     note: typeof r.note === 'string' ? r.note.slice(0, 80) : '', dernierMois: r.dernierMois,
     ...(estMontant(r.frais) ? { frais: r.frais } : {}),
+    ...verifierPayeAvec(r, nom, typesCategories),
   };
 }
 

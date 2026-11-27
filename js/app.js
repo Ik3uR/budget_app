@@ -187,6 +187,7 @@ function modeleDepuis(valeurs) {
     note: valeurs.note,
     jour: Number(valeurs.date.slice(8, 10)),
     frais: fraisPour(valeurs),
+    payeAvec: valeurs.payeAvec,
   };
 }
 
@@ -203,18 +204,21 @@ const MESSAGES = {
 // Pour un retrait, vérifie que le compte contient assez d'argent ; renvoie un message d'erreur ou null
 // (idExclu : en modification, on ne compte pas l'ancienne version de la transaction)
 function verifierRetrait(valeurs, idExclu = null) {
-  if (valeurs.type !== 'retrait') return null;
+  // Une dépense payée avec l'épargne est, pour le compte, un retrait comme un autre
+  const compteId = valeurs.type === 'retrait' ? valeurs.categorieId : valeurs.payeAvec;
+  if (!compteId) return null;
   let disponible = calculerSoldesEpargne(etat.donnees.transactions, { idExclu, soldesInitiaux: etat.donnees.soldesInitiaux })
-    .get(valeurs.categorieId) ?? 0;
+    .get(compteId) ?? 0;
   // Pour le PEA, on peut retirer jusqu'à sa valeur réelle (plus-values comprises) si elle est connue
   const pea = etat.donnees.pea;
-  if (pea?.compteId === valeurs.categorieId) {
+  if (pea?.compteId === compteId) {
     const valeur = calculerValeurEstimee(pea, etat.donnees.transactions.filter((t) => t.id !== idExclu));
     if (valeur !== null) disponible = valeur;
   }
   if (valeurs.montant <= disponible) return null;
-  const compte = etat.donnees.categories.find((c) => c.id === valeurs.categorieId);
-  return `Il n’y a que ${formaterMontant(Math.max(disponible, 0))} sur « ${compte.nom} ». Tu ne peux pas retirer plus.`;
+  const compte = etat.donnees.categories.find((c) => c.id === compteId);
+  const verbe = valeurs.type === 'retrait' ? 'retirer' : 'payer';
+  return `Il n’y a que ${formaterMontant(Math.max(disponible, 0))} sur « ${compte.nom} ». Tu ne peux pas ${verbe} plus.`;
 }
 
 // Valide un formulaire de transaction : contrôle du retrait, puis enregistrement
