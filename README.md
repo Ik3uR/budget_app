@@ -94,7 +94,7 @@ budget_app/
 ├── package.json        Uniquement pour « npm test » (aucune dépendance)
 ├── css/
 │   └── style.css       Variables de thème (clair/sombre), mise en page mobile-first, composants
-├── icons/              Icône SVG + versions PNG (180, 192, 512 px)
+├── icons/              Icône (cartes en éventail sur fond noir à halos) : SVG + PNG carrés 180, 192, 512 px
 ├── fonts/              Police DM Sans (woff2) et sa licence OFL
 ├── js/
 │   ├── app.js          Point d'entrée : état de l'interface, actions, navigation
