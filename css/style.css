@@ -1391,55 +1391,122 @@ body {
 }
 body, button, input, select, textarea { font-family: var(--police); }
 
-/* ----- 22.3 Fond en relief : halos flous qui dérivent lentement ----- */
-/* Deux calques fixes derrière l'app (position: fixed marche aussi sur iPhone, contrairement à
-   background-attachment: fixed). Ils sont plus grands que l'écran (inset: -25 %) pour pouvoir
-   bouger sans laisser apparaître de bord. On n'anime que transform : c'est la carte graphique
-   qui fait le travail, ça ne coûte presque rien en batterie. */
-body::before,
-body::after {
-  content: '';
+/* ----- 22.3 Fond « vivant » aux couleurs du logo ----- */
+/* Cinq calques fixes derrière l'app, un par couleur du logo (rose, violet, bleu, lagon, or), chacun avec
+   ses halos flous. Ils se relaient en fondu sur un cycle de 2 min 30 (30 s par couleur, dont ~9 s de fondu).
+   On n'anime QUE leur opacité et leur position (transform) : c'est la carte graphique qui fait le travail,
+   ça ne coûte presque rien en batterie. Les calques sont plus grands que l'écran (inset: -25 %) pour pouvoir
+   dériver sans laisser apparaître de bord. Le HTML est dans index.html (<div class="ambiance">). */
+.ambiance {
   position: fixed;
-  inset: -25%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
+  background: var(--fond);
 }
-body::before {
-  background:
-    radial-gradient(38% 30% at 22% 18%, rgba(110, 150, 255, 0.55) 0%, rgba(110, 150, 255, 0) 100%),
-    radial-gradient(42% 32% at 80% 60%, rgba(120, 215, 190, 0.40) 0%, rgba(120, 215, 190, 0) 100%),
-    var(--fond);
-  animation: derive-a 11s ease-in-out infinite alternate;
+.ambiance__couche {
+  position: absolute;
+  inset: -25%;
+  opacity: 0;
 }
-body::after {
+/* Chaque calque est visible 1/5 du cycle : opaque de 0 à 14 %, effacé à 20 %, puis revient en fondu à la fin.
+   Les calques sont décalés (animation-delay négatif) pour se suivre : rose → violet → bleu → lagon → or. */
+@keyframes ambiance { 0%, 14% { opacity: 1; } 20%, 94% { opacity: 0; } 100% { opacity: 1; } }
+.ambiance__couche--rose {
+  animation: ambiance 150s linear infinite, derive-a 9s ease-in-out infinite alternate;
+  animation-delay: -0s, -0s;
   background:
-    radial-gradient(36% 28% at 80% 18%, rgba(255, 150, 190, 0.50) 0%, rgba(255, 150, 190, 0) 100%),
-    radial-gradient(40% 30% at 20% 75%, rgba(255, 200, 130, 0.42) 0%, rgba(255, 200, 130, 0) 100%);
-  animation: derive-b 14s ease-in-out infinite alternate;
+    radial-gradient(40% 32% at 22% 16%, rgba(255, 156, 196, 0.62), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(255, 156, 196, 0.42), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(255, 156, 196, 0.35), transparent),
+    #f6eef2;
 }
-/* Thème sombre : fond noir et halos gris, sans couleur */
-:root[data-theme="dark"] body::before {
+.ambiance__couche--violet {
+  animation: ambiance 150s linear infinite, derive-a 11s ease-in-out infinite alternate;
+  animation-delay: -120s, -3s;
   background:
-    radial-gradient(35% 28% at 25% 20%, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 100%),
-    radial-gradient(38% 30% at 78% 62%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 100%),
-    var(--fond);
+    radial-gradient(40% 32% at 22% 16%, rgba(170, 130, 240, 0.62), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(170, 130, 240, 0.42), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(170, 130, 240, 0.35), transparent),
+    #f1eef7;
 }
-:root[data-theme="dark"] body::after {
+.ambiance__couche--bleu {
+  animation: ambiance 150s linear infinite, derive-a 13s ease-in-out infinite alternate;
+  animation-delay: -90s, -6s;
   background:
-    radial-gradient(32% 26% at 76% 22%, rgba(200, 200, 215, 0.29) 0%, rgba(200, 200, 215, 0) 100%),
-    radial-gradient(36% 28% at 22% 76%, rgba(190, 190, 205, 0.27) 0%, rgba(190, 190, 205, 0) 100%);
+    radial-gradient(40% 32% at 22% 16%, rgba(111, 140, 255, 0.62), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(111, 140, 255, 0.42), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(111, 140, 255, 0.35), transparent),
+    #eef0f8;
+}
+.ambiance__couche--lagon {
+  animation: ambiance 150s linear infinite, derive-a 15s ease-in-out infinite alternate;
+  animation-delay: -60s, -9s;
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(100, 200, 200, 0.62), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(100, 200, 200, 0.42), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(100, 200, 200, 0.35), transparent),
+    #e9f1f0;
+}
+.ambiance__couche--or {
+  animation: ambiance 150s linear infinite, derive-a 17s ease-in-out infinite alternate;
+  animation-delay: -30s, -12s;
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(232, 200, 130, 0.62), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(232, 200, 130, 0.42), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(232, 200, 130, 0.35), transparent),
+    #f6f2e8;
+}
+/* Thème sombre : fond presque noir, halos colorés plus discrets */
+:root[data-theme="dark"] .ambiance__couche--rose {
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(230, 110, 170, 0.4), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(230, 110, 170, 0.26), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(230, 110, 170, 0.2), transparent),
+    #111013;
+}
+:root[data-theme="dark"] .ambiance__couche--violet {
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(140, 105, 230, 0.4), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(140, 105, 230, 0.26), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(140, 105, 230, 0.2), transparent),
+    #0f0f14;
+}
+:root[data-theme="dark"] .ambiance__couche--bleu {
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(90, 115, 240, 0.4), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(90, 115, 240, 0.26), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(90, 115, 240, 0.2), transparent),
+    #0e0f15;
+}
+:root[data-theme="dark"] .ambiance__couche--lagon {
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(60, 165, 165, 0.4), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(60, 165, 165, 0.26), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(60, 165, 165, 0.2), transparent),
+    #0a1111;
+}
+:root[data-theme="dark"] .ambiance__couche--or {
+  background:
+    radial-gradient(40% 32% at 22% 16%, rgba(200, 160, 80, 0.4), transparent),
+    radial-gradient(44% 34% at 82% 60%, rgba(200, 160, 80, 0.26), transparent),
+    radial-gradient(36% 28% at 30% 85%, rgba(200, 160, 80, 0.2), transparent),
+    #111010;
 }
 @keyframes derive-a {
   from { transform: translate(-6%, -4%) scale(1); }
   to { transform: translate(6%, 5%) scale(1.12); }
 }
-@keyframes derive-b {
-  from { transform: translate(5%, 4%) scale(1.08); }
-  to { transform: translate(-6%, -5%) scale(0.95); }
-}
-/* Interrupteur « Animer le fond » coupé dans les Réglages */
-:root[data-fond-fixe] body::before,
-:root[data-fond-fixe] body::after { animation: none; }
+/* L'onglet actif (texte et petit point) prend la couleur du moment, en suivant le même cycle */
+@keyframes touche-clair { 0%, 14% { color: #b8357a; } 20%, 34% { color: #6d48c8; } 40%, 54% { color: #4058cc; } 60%, 74% { color: #1f7471; } 80%, 94% { color: #85631f; } 100% { color: #b8357a; } }
+@keyframes touche-sombre { 0%, 14% { color: #ff9cc4; } 20%, 34% { color: #c3a6ff; } 40%, 54% { color: #9fb0ff; } 60%, 74% { color: #7fd3cf; } 80%, 94% { color: #e8cc8a; } 100% { color: #ff9cc4; } }
+.onglet[aria-current="page"] span { animation: touche-clair 150s linear infinite; }
+:root[data-theme="dark"] .onglet[aria-current="page"] span { animation-name: touche-sombre; }
+/* Interrupteur « Animer le fond » coupé dans les Réglages (et « réduire les animations », voir section 23) :
+   tout s'arrête, on garde la première couleur (rose) */
+:root[data-fond-fixe] .ambiance__couche,
+:root[data-fond-fixe] .onglet span { animation: none; }
+:root[data-fond-fixe] .ambiance__couche--rose { opacity: 1; }
 
 /* ----- 22.4 En-tête : grand titre à gauche, flèches et réglages à droite, fond translucide ----- */
 .entete {
@@ -1913,6 +1980,78 @@ body::after {
 @keyframes barre-remplit { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes puce-apparait { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
 
+/* ----- 22.16 Jauges : barre noire (blanche en sombre), piste teintée par la couleur du moment ----- */
+/* La barre reste neutre ; seul son fond (la piste) prend la couleur de l'ambiance, très diluée, au même rythme
+   que le fond de l'app. Alerte (orange) et dépassement (rouge) gardent leur couleur : le message reste clair. */
+.barre-svg rect:not(.barre-svg__piste):not(.barre-svg__utilise):not([fill="var(--etat-alerte)"]):not([fill="var(--etat-depasse)"]) {
+  fill: var(--texte);
+}
+/* Rose et lagon plus sombres et plus sobres que ceux du fond */
+@keyframes piste-clair { 0%, 14% { fill: #a8587a; } 20%, 34% { fill: #8a63e0; } 40%, 54% { fill: #5a78f0; } 60%, 74% { fill: #2e7774; } 80%, 94% { fill: #c99a3c; } 100% { fill: #a8587a; } }
+@keyframes piste-sombre { 0%, 14% { fill: #c98aa5; } 20%, 34% { fill: #b79bff; } 40%, 54% { fill: #8fa3ff; } 60%, 74% { fill: #6fa8a5; } 80%, 94% { fill: #e6c27a; } 100% { fill: #c98aa5; } }
+.barre-svg .barre-svg__piste {
+  fill: #a8587a;            /* couleur gardée si les animations sont coupées */
+  fill-opacity: 0.2;
+  animation: piste-clair 150s linear infinite;
+}
+:root[data-theme="dark"] .barre-svg .barre-svg__piste {
+  fill: #c98aa5;
+  fill-opacity: 0.22;
+  animation-name: piste-sombre;
+}
+:root[data-fond-fixe] .barre-svg .barre-svg__piste { animation: none; }
+/* La coche ✓ « dans le budget » reste neutre, comme la barre */
+.jauge__pied--ok .jauge__symbole { background: var(--texte); color: var(--surface); }
+
+/* ----- 22.17 Recherche dans les notes (Historique) ----- */
+.recherche {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  color: var(--texte-3);
+}
+.recherche:focus-within { border-color: var(--texte-2); }
+.recherche svg { flex: none; width: 20px; height: 20px; }
+.recherche__champ {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  font-size: 16px; /* 16 px minimum : sinon l'iPhone zoome sur le champ */
+  color: var(--texte);
+}
+.recherche__champ::placeholder { color: var(--texte-3); }
+
+/* ----- 22.18 Répartition de l'accueil : chaque catégorie ouvre son historique du mois ----- */
+/* Le padding agrandit la zone tactile (≥ 44 px) ; la marge négative garde la mise en page d'avant */
+.graphique__bouton {
+  display: block;
+  width: calc(100% + 16px);
+  margin: -6px -8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s;
+}
+.graphique__bouton:active { background: var(--surface-2); }
+.graphique__bouton:focus-visible { outline: 2px solid var(--texte); outline-offset: 2px; }
+.graphique__chevron { margin-left: 6px; color: var(--texte-3); font-weight: 600; }
+
 /* ---------- 23. Écrans larges (ordinateur) ---------- */
 @media (min-width: 700px) {
   .contenu {
@@ -1935,6 +2074,7 @@ body::after {
     animation: none !important;
     transition: none !important;
   }
+  .ambiance__couche--rose { opacity: 1; }
 }
 
 .noscript {

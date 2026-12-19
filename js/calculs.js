@@ -121,6 +121,21 @@ export function trierParDateDecroissante(transactions) {
   return [...transactions].sort((a, b) => b.date.localeCompare(a.date) || b.creeLe - a.creeLe);
 }
 
+// Met un texte « à plat » pour comparer sans se soucier des majuscules ni des accents :
+// « Café Crème » → « cafe creme ». normalize('NFD') sépare chaque lettre de son accent,
+// puis on supprime les accents (plage Unicode U+0300 à U+036F).
+export function normaliserTexte(texte) {
+  return texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+// Garde les transactions dont la note contient le texte cherché (sans tenir compte des majuscules ni des accents).
+// Une recherche vide renvoie toutes les transactions.
+export function rechercherDansNotes(transactions, texte) {
+  const cherche = normaliserTexte(texte ?? '');
+  if (cherche === '') return transactions;
+  return transactions.filter((t) => normaliserTexte(t.note ?? '').includes(cherche));
+}
+
 // Regroupe des transactions par jour : [{ date, transactions, solde }] du plus récent au plus ancien
 export function grouperParJour(transactions) {
   const groupes = [];

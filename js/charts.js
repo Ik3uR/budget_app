@@ -35,20 +35,28 @@ function dessinerBarre(proportion, couleur, libelleAccessible) {
 
 /**
  * Graphique en barres horizontales triées (répartition des dépenses).
- * lignes : [{ emoji, libelle, valeur (centimes), couleur (CSS), texteValeur, textePourcent }]
+ * lignes : [{ emoji, libelle, valeur (centimes), couleur (CSS), texteValeur, textePourcent, action?, libelleAction? }]
  * Chaque barre est proportionnelle à la part du total : sa longueur correspond au pourcentage affiché.
  */
 export function creerGraphiqueBarres(lignes, titreAccessible) {
   const total = lignes.reduce((s, l) => s + l.valeur, 0);
-  const elements = lignes.map((ligne) => creer('li', { class: 'graphique__ligne' },
-    creer('div', { class: 'graphique__legende' },
-      creer('span', { class: 'graphique__nom' },
-        creer('span', { 'aria-hidden': 'true' }, ligne.emoji), ' ', ligne.libelle),
-      creer('span', { class: 'graphique__valeur montant' },
-        ligne.texteValeur, ' ', creer('span', { class: 'graphique__pourcent' }, ligne.textePourcent)),
-    ),
-    dessinerBarre(total > 0 ? ligne.valeur / total : 0, ligne.couleur, `${ligne.libelle} : ${ligne.texteValeur}, ${ligne.textePourcent}`),
-  ));
+  const elements = lignes.map((ligne) => {
+    const contenu = [
+      // <span> et pas <div> : un bouton ne doit contenir que des éléments « en ligne »
+      creer('span', { class: 'graphique__legende' },
+        creer('span', { class: 'graphique__nom' },
+          creer('span', { 'aria-hidden': 'true' }, ligne.emoji), ' ', ligne.libelle),
+        creer('span', { class: 'graphique__valeur montant' },
+          ligne.texteValeur, ' ', creer('span', { class: 'graphique__pourcent' }, ligne.textePourcent),
+          ligne.action && creer('span', { class: 'graphique__chevron', 'aria-hidden': 'true' }, '›')),
+      ),
+      dessinerBarre(total > 0 ? ligne.valeur / total : 0, ligne.couleur, `${ligne.libelle} : ${ligne.texteValeur}, ${ligne.textePourcent}`),
+    ];
+    // Ligne touchable si une action est fournie (ex. ouvrir l'historique de la catégorie)
+    return creer('li', { class: 'graphique__ligne' }, ligne.action
+      ? creer('button', { type: 'button', class: 'graphique__bouton', onclick: ligne.action, 'aria-label': ligne.libelleAction }, contenu)
+      : contenu);
+  });
   return creer('ul', { class: 'graphique', 'aria-label': titreAccessible }, elements);
 }
 

@@ -438,3 +438,15 @@ test('import : un « emoji » de catégorie qui n’en est pas un est remplacé'
   d.categories[0].emoji = '<img src=x>';
   assert.equal(io.validerImport(d).donnees.categories[0].emoji, '📦');
 });
+
+test('rechercherDansNotes', () => {
+  const t = (id, note) => ({ id, note });
+  const liste = [t(1, 'Café Crème'), t(2, 'Resto avec Paul'), t(3, ''), t(4, undefined), t(5, 'CAFETERIA')];
+  const ids = (texte) => c.rechercherDansNotes(liste, texte).map((x) => x.id);
+  assert.deepEqual(ids('cafe'), [1, 5]);          // sans accents ni majuscules
+  assert.deepEqual(ids('  CRÈME '), [1]);         // espaces autour ignorés
+  assert.deepEqual(ids('paul'), [2]);
+  assert.deepEqual(ids('zzz'), []);
+  assert.deepEqual(ids(''), [1, 2, 3, 4, 5]);     // recherche vide : tout
+  assert.equal(c.normaliserTexte('Éléphant Ça'), 'elephant ca');
+});

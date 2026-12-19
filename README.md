@@ -3,10 +3,10 @@
 Application web de suivi de budget personnel, pensée pour le téléphone et pour une utilisation à une main.
 En quelques secondes, tu sais combien il y a sur ton compte et où va ton argent ce mois-ci.
 
-- **Accueil** : le **solde du compte** en grand (solde cumulé jusqu'à la fin du mois affiché), le solde du mois en pastille juste dessous (revenus − dépenses − épargne), les revenus, dépenses et épargne du mois, le budget global et la répartition des dépenses par catégorie. À l'arrivée sur l'écran, les cartes apparaissent l'une après l'autre, le solde défile jusqu'à sa valeur et les barres se remplissent.
+- **Accueil** : le **solde du compte** en grand (solde cumulé jusqu'à la fin du mois affiché), le solde du mois en pastille juste dessous (revenus − dépenses − épargne), les revenus, dépenses et épargne du mois, le budget global et la répartition des dépenses par catégorie (touche une catégorie pour voir ses dépenses du mois dans l'Historique). À l'arrivée sur l'écran, les cartes apparaissent l'une après l'autre, le solde défile jusqu'à sa valeur et les barres se remplissent.
 - **Mode discret** : l'œil à côté du solde masque tous les montants de l'app (« ••• € »), pratique dans les transports. Le choix est mémorisé.
 - **Ajout rapide** : « + » → montant tapé sur le **pavé numérique intégré** (le clavier du téléphone ne s'ouvre pas, rien n'est caché) → catégorie (pastilles qui défilent sur le côté) → valider. Date, note et « Chaque mois » sont trois petites pastilles : « Aujourd'hui » ouvre le calendrier du téléphone, « Note » ouvre le champ seulement si besoin.
-- **Historique** : transactions du mois groupées par jour, filtre par catégorie. Touche une ligne pour la modifier ; fais-la **glisser vers la gauche** pour la supprimer (bouton « Annuler » pendant 5 s) ou **vers la droite** pour la modifier.
+- **Historique** : transactions du mois groupées par jour, filtre par catégorie, **recherche dans les notes** de tous les mois (sans tenir compte des majuscules ni des accents : « resto » trouve « Resto chez Paul »). Touche une ligne pour la modifier ; fais-la **glisser vers la gauche** pour la supprimer (bouton « Annuler » pendant 5 s) ou **vers la droite** pour la modifier.
 - **Épargne** : deux grandes cartes séparées, car ce ne sont pas les mêmes placements. Le **compte « Épargne » unique** : son solde, le mouvement du mois, un objectif facultatif avec sa barre de progression, et les boutons « Verser » / « Retirer ». « Modifier » permet d'indiquer son **solde de départ** (ce qu'il contenait avant d'utiliser l'app) et l'objectif.
 - **Payé avec l'épargne** : une dépense peut être payée avec le compte Épargne (pastille « Payé avec l'épargne » dans la saisie), par exemple un casque acheté avec l'argent mis de côté pour la moto. Elle baisse le compte Épargne mais **pas le budget du mois** (ni solde, ni budgets, ni répartition), apparaît dans l'Historique avec la mention « via l'épargne », et compte comme **déjà utilisée pour l'objectif** : la barre ne recule pas, elle montre « de côté » + « déjà utilisés ».
 - **PEA** : sa propre carte dans l'onglet Épargne. Les versements fonctionnent comme pour le compte épargne ; chaque mois, tu « fais le point » en relevant la **valeur réelle** du PEA. La carte affiche la valeur, la plus ou moins-value (en € et en %), le montant investi, les frais payés et la date des 5 ans (avantage fiscal) ; en dessous, un graphique d'évolution (valeur vs montant investi) et l'historique des relevés. Les **frais de versement** (1 % par défaut, réglables) sont pris en compte : pour 100 € versés, le PEA reçoit 100 € et 101 € sont déduits du budget.
@@ -14,7 +14,7 @@ En quelques secondes, tu sais combien il y a sur ton compte et où va ton argent
 - **Transactions mensuelles** : la case « Chaque mois » répète automatiquement une transaction (loyer, bourse, abonnement…).
 - **Début des mois** : un mois peut commencer le jour où ta paye arrive (ex. octobre commence le 28 septembre). Quand tu saisis un revenu en fin de mois, l'app te propose de faire commencer le mois suivant ce jour-là. Les débuts se modifient ou se suppriment dans les Réglages.
 - **Réglages** (roue en haut à droite) : thème Automatique / Clair / Sombre, fond animé ou fixe, catégories personnalisées (29 icônes au choix, ou n'importe quel emoji du clavier avec la case « + »), début des mois, export JSON/CSV, import JSON.
-- **Interface** : police DM Sans, barre d'onglets flottante avec le « + » au centre, fond « en relief » (halos colorés en clair, gris sur fond noir en sombre) qui dérive lentement, fenêtres de saisie qui montent avec un léger rebond et se ferment en les glissant vers le bas, coche animée après un ajout.
+- **Interface** : police DM Sans, barre d'onglets flottante avec le « + » au centre, fond « vivant » aux couleurs du logo (rose, violet, bleu, lagon, or) qui passe d'une couleur à l'autre en fondu toutes les 30 s, jauges noires (blanches en sombre) dont le fond prend la couleur du moment, fenêtres de saisie qui montent avec un léger rebond et se ferment en les glissant vers le bas, coche animée après un ajout.
 - **PWA** : l'app s'installe sur l'écran d'accueil et fonctionne hors connexion (police comprise). Comme une application, la page ne se zoome pas.
 
 Technologies : HTML, CSS et JavaScript « vanilla » (modules ES), sans framework, sans dépendance et sans étape de build.
@@ -94,7 +94,7 @@ budget_app/
 ├── package.json        Uniquement pour « npm test » (aucune dépendance)
 ├── css/
 │   └── style.css       Variables de thème (clair/sombre), mise en page mobile-first, composants
-├── icons/              Icône (trois barres blanches à lueurs de couleur, fond noir) : SVG + PNG carrés 180, 192, 512 px
+├── icons/              Icône (deux cartes sombres en relief, bande rose → bleu, puce dorée) : SVG + PNG carrés 180, 192, 512 px
 ├── fonts/              Police DM Sans (woff2) et sa licence OFL
 ├── js/
 │   ├── app.js          Point d'entrée : état de l'interface, actions, navigation

@@ -30,6 +30,7 @@ const etat = {
   mois: moisDe(aujourdhui()), // mois affiché, « AAAA-MM » (recalculé au démarrage avec les débuts de mois)
   ecran: 'accueil',
   filtre: null, // id de la catégorie filtrée dans l'historique (null = toutes)
+  recherche: '', // texte cherché dans les notes de l'historique ('' = pas de recherche)
   preferences: lirePreferences(), // thème, fond animé, mode discret (propres à cet appareil)
 };
 
@@ -100,6 +101,7 @@ function rendre() {
     mois: etat.mois,
     moisCourant: moisCourant(),
     filtre: etat.filtre,
+    recherche: etat.recherche,
     discret: etat.preferences.discret,
     preferences: etat.preferences,
     actions,
@@ -712,9 +714,20 @@ const actions = {
   exporterCSV,
   importer: choisirFichierImport,
   toutEffacer,
+  // Depuis l'accueil : ouvre l'Historique du mois affiché, filtré sur une catégorie (sans recherche en cours)
+  voirCategorie(categorieId) {
+    etat.filtre = categorieId;
+    etat.recherche = '';
+    changerEcran('historique');
+  },
   changerFiltre(categorieId) {
     etat.filtre = categorieId;
     rendre();
+  },
+  // Pas de rendre() ici : l'écran Historique met à jour seulement ses résultats,
+  // sinon le champ serait recréé à chaque lettre et le clavier se fermerait
+  changerRecherche(texte) {
+    etat.recherche = texte;
   },
   // Mode discret : masque tous les montants (mémorisé sur cet appareil)
   basculerDiscret() {

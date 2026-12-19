@@ -13,7 +13,7 @@ import { finPeriode, bornesDebut } from './periodes.js';
 import {
   transactionsDuMois, calculerTotaux, calculerSoldeCumule, calculerTotalParCategorie,
   calculerEtatBudget, pourcentage, grouperParJour, categoriesUtilisees, compterUtilisations,
-  calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE, estPayeeParEpargne, calculerUtilise,
+  calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE, estPayeeParEpargne, calculerUtilise, rechercherDansNotes,
 } from './calculs.js';
 import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreObjectif, creerGraphiqueEvolution } from './charts.js';
 
@@ -123,7 +123,7 @@ function carteBudgetGlobal(donnees, totaux) {
 }
 
 // Carte « Dépenses par catégorie » avec le graphique en barres
-function carteRepartition(duMois, categorie) {
+function carteRepartition(duMois, categorie, mois, actions) {
   const totaux = calculerTotalParCategorie(duMois, 'depense');
   if (totaux.length === 0) {
     return creer('div', { class: 'carte' },
@@ -140,6 +140,9 @@ function carteRepartition(duMois, categorie) {
       couleur: `var(--serie-${c.couleur})`,
       texteValeur: formaterMontant(total),
       textePourcent: `${pourcentage(total, totalDepenses)} %`,
+      // Toucher la ligne ouvre l'Historique de ce mois, filtré sur cette catégorie
+      action: () => actions.voirCategorie(categorieId),
+      libelleAction: `${c.nom} : ${formaterMontant(total)}, ${pourcentage(total, totalDepenses)} %. Voir ces dépenses de ${nomDuMoisSeul(mois)} dans l’historique`,
     };
   });
   return creer('div', { class: 'carte' },
@@ -164,7 +167,7 @@ export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, 
     carteSolde(totaux, mois, cumul, discret, actions),
     duMois.length === 0 ? vide : [
       carteBudgetGlobal(donnees, totaux),
-      carteRepartition(duMois, indexerCategories(donnees.categories)),
+      carteRepartition(duMois, indexerCategories(donnees.categories), mois, actions),
     ],
     carteNouveauMois(donnees, mois, moisCourant, actions),
   );
@@ -265,24 +268,63 @@ function groupeJour(groupe, categorie, actions) {
   );
 }
 
-// Écran Historique : filtres, puis transactions du mois groupées par jour
-export function rendreHistorique(conteneur, { donnees, mois, filtre, actions }) {
-  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
-  if (duMois.length === 0) {
+// Écran Historique : champ de recherche (notes de tous les mois), filtres, puis transactions groupées par jour
+export function rendreHistorique(conteneur, { donnees, mois, filtre, recherche, actions }) {
+  if (donnees.transactions.length === 0) {
     remplir(conteneur, creer('div', { class: 'carte' },
       etatVide('🧾', 'Aucune transaction ce mois-ci, appuie sur +', 'Tes dépenses et revenus apparaîtront ici, jour par jour.')));
     return;
   }
+  // Les résultats sont dans leur propre zone : en tapant, on ne redessine qu'elle (le champ garde le focus)
+  const resultats = creer('div', { class: 'historique__resultats' });
+  const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions));
+  const champ = creer('input', {
+    type: 'search',
+    class: 'recherche__champ',
+    placeholder: 'Rechercher dans les notes',
+    'aria-label': 'Rechercher dans les notes de tous les mois',
+    enterkeyhint: 'search',
+    autocomplete: 'off',
+    value: recherche,
+    oninput: (evenement) => { actions.changerRecherche(evenement.target.value); afficher(evenement.target.value); },
+  });
+  const barreRecherche = creer('label', { class: 'recherche' },
+    icone('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4'),
+    champ);
+  remplir(conteneur, barreRecherche, resultats);
+  afficher(recherche);
+}
+
+// Contenu sous le champ : sans recherche, le mois affiché ; avec une recherche, les notes de TOUS les mois
+function contenuHistorique(donnees, mois, filtre, texte, actions) {
   const categorie = indexerCategories(donnees.categories);
-  const utilisees = categoriesUtilisees(duMois, donnees.categories);
-  // Un filtre sur une catégorie absente ce mois-ci est ignoré
+  const enRecherche = texte.trim() !== '';
+  const base = enRecherche
+    ? rechercherDansNotes(donnees.transactions, texte)
+    : transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
+  if (base.length === 0) {
+    return creer('div', { class: 'carte' }, enRecherche
+      ? etatVide('🔍', 'Aucune note ne correspond', 'La recherche porte sur les notes de tous les mois.')
+      : etatVide('🧾', 'Aucune transaction ce mois-ci, appuie sur +', 'Tes dépenses et revenus apparaîtront ici, jour par jour.'));
+  }
+  const utilisees = categoriesUtilisees(base, donnees.categories);
+  // Un filtre sur une catégorie absente est ignoré
   const filtreActif = utilisees.some((c) => c.id === filtre) ? filtre : null;
-  const visibles = filtreActif ? duMois.filter((t) => t.categorieId === filtreActif) : duMois;
-  remplir(conteneur,
+  const visibles = filtreActif ? base.filter((t) => t.categorieId === filtreActif) : base;
+  let entete;
+  if (enRecherche) {
+    entete = creer('p', { class: 'aide aide--centre', role: 'status' },
+      `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`);
+  } else if (filtreActif) {
+    entete = resumeFiltre(visibles, categorie(filtreActif));
+  } else {
+    entete = creer('p', { class: 'aide aide--centre' }, 'Touche une transaction pour la modifier. Glisse-la vers la gauche pour la supprimer.');
+  }
+  return [
     barreFiltres(utilisees, filtreActif, actions),
-    filtreActif ? resumeFiltre(visibles, categorie(filtreActif)) : creer('p', { class: 'aide aide--centre' }, 'Touche une transaction pour la modifier. Glisse-la vers la gauche pour la supprimer.'),
+    entete,
     grouperParJour(visibles).map((g) => groupeJour(g, categorie, actions)),
-  );
+  ];
 }
 
 /* ===================== Budgets ===================== */
