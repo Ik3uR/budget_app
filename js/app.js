@@ -114,6 +114,21 @@ function rendre() {
     if (onglet.dataset.cible === etat.ecran) onglet.setAttribute('aria-current', 'page');
     else onglet.removeAttribute('aria-current');
   });
+  synchroniserCouleurs();
+}
+
+// Animations de couleur qui doivent avancer ensemble : le fond (ambiance), l'onglet actif (touche-…)
+// et les pistes des jauges (piste-…). Voir css, sections 22.3 et 22.16.
+const ANIMATIONS_DE_COULEUR = /^(ambiance$|touche-|piste-)/;
+
+// Une animation CSS démarre quand son élément apparaît. Or les jauges et l'onglet actif sont recréés
+// à chaque affichage : sans ce recalage, ils repartiraient du rose pendant que le fond continue son cycle.
+// On les cale toutes sur la même origine : startTime = 0, c'est-à-dire l'ouverture de la page.
+function synchroniserCouleurs() {
+  if (typeof document.getAnimations !== 'function') return; // navigateur trop ancien : tant pis, rien ne casse
+  for (const animation of document.getAnimations()) {
+    if (ANIMATIONS_DE_COULEUR.test(animation.animationName ?? '')) animation.startTime = 0;
+  }
 }
 
 /* ===================== Animations de l'accueil ===================== */
@@ -811,7 +826,8 @@ async function demarrer() {
   appliquerPreferences(etat.preferences);
   definirMasquage(etat.preferences.discret);
   // En mode « Automatique », le thème suit le téléphone en direct
-  suivreThemeSysteme(() => appliquerPreferences(etat.preferences));
+  // Le téléphone change de thème : les animations clair/sombre sont remplacées, on les recale sur le fond
+  suivreThemeSysteme(() => { appliquerPreferences(etat.preferences); synchroniserCouleurs(); });
   brancherEvenements();
   surRetourDansApp();
   await executer(appliquerRecurrences);
