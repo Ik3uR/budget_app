@@ -603,3 +603,10 @@ body.feuille-ouverte .fleches-mois { opacity: 0; pointer-events: none; }
 .evolution { --serie-1: #ae6dee; }
 /* Avec les flèches des mois en haut à droite, le petit titre (page défilée) se cale à gauche pour ne pas les toucher */
 body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-left: max(20px, calc(50% - 220px)); padding-right: 170px; }
+/* Rangées qui défilent à l'horizontale (mois, catégories, cartes) : jamais à la verticale.
+   Avec overflow-x: auto, le navigateur rend aussi la rangée défilable en hauteur dès qu'un élément dépasse
+   d'un pixel : on la bloque, et le glissé vertical fait défiler la page comme d'habitude. */
+.puces, .tuiles, .carrousel { overflow-y: hidden; overscroll-behavior-x: contain; }
+/* La zone de toucher de 44 px d'une puce dépasse de 4 px sous la rangée : on lui fait de la place
+   (4 px en haut et en bas, compensés par les marges), sinon la rangée « déborde » et pouvait bouger en hauteur */
+.puces--curseur { padding-block: 4px; margin-top: 10px; margin-bottom: -4px; }
