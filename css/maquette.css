@@ -503,3 +503,71 @@ body.feuille-ouverte .barre { transform: translateY(160%); }
 .presse { transform: scale(0.95) !important; transition-duration: 0.12s !important; transition-timing-function: ease-out !important; }
 :is(.produit, .vitrine, .info, .rang--lien, label.recherche).presse { transform: scale(0.975) !important; }
 .verre.presse { transform: scale(1.1) !important; filter: brightness(1.1); }
+
+/* ----- 16. Glisser une ligne vers la gauche : fond rouge, corbeille qui grossit, rouge foncé au-delà de la moitié ----- */
+.glissable { position: relative; overflow: hidden; }
+.glissable > .rang { position: relative; z-index: 1; touch-action: pan-y; transition: none; }
+.glissable__fond {
+  position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 22px 0 0;
+  border: 0; border-radius: 0; background: var(--rouge); color: #fff; font-size: 0.875rem; font-weight: 600; opacity: 0;
+}
+.glissable__fond svg { width: 22px; height: 22px; stroke: #fff; transition: transform 0.15s; }
+.glissable__fond span { opacity: 1; }
+.glissable--pret .glissable__fond { background: #d70015; }
+
+/* ----- 17. Toast : une capsule de verre en bas, pastille rose qui rebondit, « Annuler » ----- */
+.toast {
+  position: fixed; z-index: 100; left: max(16px, calc(50% - 224px)); right: max(16px, calc(50% - 224px)); width: auto; max-width: none;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); transform: none; transition: none;
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px 8px 14px; border-radius: 24px;
+  color: var(--texte); text-align: left; font-weight: 400; opacity: 0; pointer-events: none;
+}
+.toast.verre { position: fixed; }
+.toast--visible { opacity: 1; pointer-events: auto; }
+.toast b { flex: 1; font-weight: 600; font-size: 0.9375rem; }
+.toast__icone { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--rose); color: #fff; flex-shrink: 0; }
+.toast__icone svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.4; fill: none; }
+.toast__action { min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: 16px; background: none; color: var(--rose); font-weight: 700; }
+/* Confettis */
+.confetti { position: fixed; left: 0; top: 0; z-index: 120; width: 8px; height: 13px; border-radius: 2px; pointer-events: none; }
+
+/* ----- 18. Saisie : tailles et couleurs de la maquette ----- */
+.segment--feuille { position: relative; }
+.segment--feuille label { position: relative; z-index: 1; transition: color 0.3s; }
+.segment--feuille input:checked + label, :root[data-theme="dark"] .segment--feuille input:checked + label { background: none; box-shadow: none; color: var(--texte); }
+.segment__curseur { position: absolute; z-index: 0; border-radius: 16px; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); opacity: 0; pointer-events: none; }
+:root[data-theme="dark"] .segment__curseur { background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.25); }
+.formulaire--transaction .champ-montant { margin: 6px 0 8px; }
+.formulaire--transaction .montant-saisie { font: 800 2.75rem var(--police-titre); letter-spacing: -0.03em; align-items: baseline; }
+.formulaire--transaction .montant-saisie__devise, .saisie__signe { font-size: 1.75rem; font-weight: 800; color: var(--texte-2); }
+.feuille__etiquette { margin: 10px 4px 8px; font-weight: 700; letter-spacing: 0.03em; }
+.grille-cat { gap: 6px 4px; }
+.grille-cat__case label { gap: 3px; padding: 6px 0 5px; border-radius: 16px; }
+.grille-cat__icone { width: 46px; height: 46px; border-radius: 14px; box-shadow: none; background: var(--fond-objet); transition: box-shadow 0.25s, background 0.25s; }
+.grille-cat__icone .objet { width: 32px; height: 32px; }
+.grille-cat__nom { font-weight: 600; }
+.grille-cat__case input:checked + label .grille-cat__icone {
+  transform: none; box-shadow: 0 0 0 2.5px var(--rose);
+  background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--c) 45%, transparent), transparent 75%), var(--fond-objet);
+}
+.grille-cat__case input:checked + label .grille-cat__nom { font-weight: 600; }
+/* Sous-catégorie choisie : teintée de la couleur de la famille, cerclée de cette couleur */
+.feuille .puce-radio input:checked + .puce, :root[data-theme="dark"] .feuille .puce-radio input:checked + .puce {
+  background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--c); font-weight: 500;
+}
+.puces--sous { margin-bottom: 12px; }
+.rang--date .rang__valeur { color: var(--texte-2); font-weight: 400; }
+/* ✓ : devient vert à la validation */
+.bouton-rond--valider.valide { background: var(--vert); }
+
+/* ----- 19. Finitions : voile qui suit le doigt, fondu du bas, titre caché sous une feuille ----- */
+.feuille::backdrop { opacity: var(--voile, 1); }
+.bord-bas {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: 70px; pointer-events: none;
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(transparent, #000 60%); mask-image: linear-gradient(transparent, #000 60%);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--fond) 30%, transparent));
+}
+body.feuille-ouverte :is(.barre-titre, .bord-haut, .bord-bas) { visibility: hidden; }
+.groupe [data-sous] { overflow: hidden; }
+.glissable:not(.glissable--actif) > .glissable__fond, .glissable > .glissable__fond { visibility: visible !important; }

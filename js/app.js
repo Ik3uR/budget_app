@@ -13,7 +13,7 @@ import {
   genererOccurrences, transactionsDuMois, calculerTotaux, calculerTotalParCategorie, compterUtilisations, choisirCouleur,
   calculerSoldesEpargne,
 } from './calculs.js';
-import { formaterMontant, formaterMontantSigne, definirMasquage } from './money.js';
+import { formaterMontant, formaterMontantCourt, formaterMontantSigne, definirMasquage } from './money.js';
 import { lirePreferences, enregistrerPreference, appliquerPreferences, suivreThemeSysteme } from './preferences.js';
 import { afficherToast, informer, demanderConfirmation, fermerFeuille, ouvrirFeuille } from './ui.js';
 import {
@@ -21,11 +21,11 @@ import {
   ouvrirFormulaireDebutMois, ouvrirFormulaireReleve, ouvrirFormulaireParametresPea,
 } from './formulaire.js';
 import { calculerValeurEstimee, trierReleves, fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
-import { nomMoisPuce, montantAvecCentimes, contenuDetail, contenuCategorie, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
+import { nomMoisPuce, montantAvecCentimes, contenuDetail, contenuCategorie, avancementObjectif, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
 import { genererJSON, genererCSV, telecharger, nomFichier, validerImport } from './io.js';
 import {
   brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois, placerCurseurs, animerBarres, animerFeuille,
-  sortirEcran, entrerEcran, animerChangementMois, brancherCarrousels, suivreTitre, brancherGlisserOnglets, changerAvecCercle,
+  sortirEcran, entrerEcran, surligner, feter, rebondir, cascade, animerChangementMois, brancherCarrousels, suivreTitre, brancherGlisserOnglets, changerAvecCercle,
 } from './animations.js';
 import { animerIllustrations } from './illustrations.js';
 
@@ -120,8 +120,29 @@ function rendre() {
 //   { type: 'mois', sens }  → la carte du solde et les blocs arrivent du côté du mois choisi
 //   null → simple rafraîchissement (après un ajout…) : rien ne bouge
 let entreePrevue = { type: 'ecran', sens: 1 };
-// Dernier solde affiché : le compteur part de là quand le solde change
-let soldeAffiche = null;
+// Transaction qui vient d'être ajoutée : sa ligne glisse en place et s'illumine dans l'historique
+let derniereAjoutee = null;
+// Dernière valeur affichée de chaque nombre qui défile (par clé : solde, reste-accueil, h-dep…)
+const derniersComptes = new Map();
+// Comment écrire chaque nombre pendant qu'il défile
+const FORMATS_COMPTE = {
+  gros: (v) => montantAvecCentimes(formaterMontant(v)), // centimes en plus petit
+  euro: (v) => [formaterMontant(v)],
+  rond: (v) => [formaterMontantCourt(Math.round(v / 100) * 100)],
+  signe: (v) => [`${v > 0 ? '+' : ''}${formaterMontant(v)}`],
+  pct: (v) => [`${Math.round(v)} %`],
+  entier: (v) => [String(Math.round(v))],
+};
+// Fait défiler tous les nombres marqués « data-compte » depuis leur dernière valeur connue
+function compterTout(conteneur) {
+  for (const element of conteneur.querySelectorAll('[data-compte]')) {
+    const cle = element.dataset.compte;
+    const cible = Number(element.dataset.valeur);
+    const depart = derniersComptes.get(cle) ?? (element.dataset.depuis !== undefined ? Number(element.dataset.depuis) : cible);
+    derniersComptes.set(cle, cible);
+    if (!mouvementReduit.matches) compter(element, depart, cible, FORMATS_COMPTE[element.dataset.format]);
+  }
+}
 const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 // Animations à chaque affichage d'un écran : les cartes montent en cascade, le solde défile,
@@ -131,31 +152,28 @@ function animerEcran(conteneur) {
   placerCurseurs(conteneur);
   animerBarres(conteneur);
   brancherCarrousels(conteneur);
-  // Seul le solde de l'accueil porte « data-valeur » : c'est lui qui défile
-  const montant = conteneur.querySelector('.vitrine__montant[data-valeur]');
-  const cible = montant ? Number(montant.dataset.valeur) : null;
+  compterTout(conteneur);
+  const nouvelle = derniereAjoutee && conteneur.querySelector(`[data-transaction="${derniereAjoutee}"]`);
+  derniereAjoutee = null;
+  if (nouvelle) surligner(nouvelle);
   if (mouvementReduit.matches) {
-    soldeAffiche = cible;
     entreePrevue = null;
     return;
   }
-  if (entreePrevue?.type === 'ecran') entrerEcran(conteneur, document.getElementById('grand-titre'), entreePrevue.sens);
+  if (entreePrevue?.type === 'ecran') entrerEcran(conteneur, document.getElementById('grand-titre'), entreePrevue.sens, entreePrevue.pousse);
+  if (entreePrevue?.type === 'liste') cascade(conteneur.querySelectorAll('.historique__resultats > section, .historique__resultats > .vide'), 30);
   if (entreePrevue?.type === 'mois') animerChangementMois(conteneur, entreePrevue.sens);
   entreePrevue = null;
-  if (montant) {
-    compter(montant, soldeAffiche ?? 0, cible);
-    soldeAffiche = cible;
-  }
 }
 
-// Fait défiler le solde de « depart » à « arrivee » (en centimes) en ~0,8 s, en ralentissant à la fin
+// Fait défiler un nombre de « depart » à « arrivee » en ~0,9 s, en ralentissant à la fin
 function compter(element, depart, arrivee, ecrire = (valeur) => montantAvecCentimes(formaterMontant(valeur))) {
   if (depart === arrivee) return;
-  const duree = 800;
+  const duree = 900;
   const debut = performance.now();
   const etape = (maintenant) => {
     const t = Math.min(1, (maintenant - debut) / duree);
-    const lissage = 1 - (1 - t) ** 3; // « ease-out » cubique
+    const lissage = 1 - (1 - t) ** 4; // ralentit fort à la fin
     const valeur = Math.round(depart + (arrivee - depart) * lissage);
     element.replaceChildren(...ecrire(valeur));
     if (t < 1 && element.isConnected) requestAnimationFrame(etape);
@@ -243,9 +261,10 @@ async function ajouterTransaction(valeurs) {
     const modele = await store.ajouterRecurrente({ ...modeleDepuis(valeurs), dernierMois: moisDe(valeurs.date) });
     recurrenteId = modele.id;
   }
-  await store.ajouterTransaction({ ...champs, frais: fraisPour(valeurs), recurrenteId });
+  const transaction = await store.ajouterTransaction({ ...champs, frais: fraisPour(valeurs), recurrenteId });
   // Si la date est dans un mois passé, on rattrape les mois suivants
   if (chaqueMois) await appliquerRecurrences();
+  return transaction;
 }
 
 // Ouvre le formulaire d'ajout (bouton « + », ou boutons de l'écran Épargne)
@@ -256,13 +275,27 @@ function ouvrirAjout(typeParDefaut = 'depense', categorieDemandee = null) {
     typeParDefaut,
     categorieDemandee,
     surValider: (valeurs) => validerTransaction(valeurs, null, async () => {
-      await ajouterTransaction(valeurs);
+      const objectifAvant = avancementObjectif(etat.donnees, etat.mois);
+      const transaction = await ajouterTransaction(valeurs);
       const libelle = MESSAGES[valeurs.type].ajout;
       const moisTransaction = moisBudgetaire(valeurs.date, etat.donnees.debutsMois);
-      afficherToast(moisTransaction !== etat.mois ? `${libelle} en ${nomDuMois(moisTransaction).toLowerCase()}` : libelle, { coche: true });
+      // « Annuler » pendant 5 s (sauf pour une transaction mensuelle : on la gère dans les Réglages)
+      const annuler = valeurs.chaqueMois ? null : {
+        libelle: 'Annuler',
+        surClic: async () => {
+          if (await executer(() => store.supprimerTransaction(transaction.id))) await rafraichir();
+        },
+      };
+      afficherToast(moisTransaction !== etat.mois ? `${libelle} en ${nomDuMois(moisTransaction).toLowerCase()}` : libelle, { coche: true, action: annuler });
+      derniereAjoutee = transaction?.id ?? null; // la nouvelle ligne de l'historique sera surlignée
       await rafraichir();
-      fermerFeuille(); // la question éventuelle s'affiche une fois la saisie refermée
-      await proposerNouveauMois(valeurs);
+      // Objectif d'épargne atteint avec ce versement : confettis !
+      if (objectifAvant < 100 && avancementObjectif(etat.donnees, etat.mois) >= 100) {
+        setTimeout(() => { feter(); afficherToast('Objectif d’épargne atteint !', { coche: true }); }, 450);
+      }
+      // La feuille se referme d'elle-même (le ✓ devient vert puis elle redescend) ;
+      // la question éventuelle s'affiche une fois la saisie refermée
+      setTimeout(() => proposerNouveauMois(valeurs), 600);
     }),
   });
 }
@@ -324,6 +357,7 @@ async function supprimerAvecAnnulation(transaction) {
   if (!await executer(() => store.supprimerTransaction(transaction.id))) return;
   await rafraichir();
   afficherToast(MESSAGES[transaction.type].suppression, {
+    icone: 'corbeille',
     action: {
       libelle: 'Annuler',
       surClic: async () => {
@@ -608,10 +642,17 @@ function voirDetail(cle) {
 }
 
 // Ouvre (ou redessine) la feuille d'une catégorie (Réglages) : plafond, sous-catégories, suppression
-function gererCategorie(categorieId) {
+// nouvelle : id d'une sous-catégorie qui vient d'être ajoutée (sa ligne se déplie et son icône rebondit)
+function gererCategorie(categorieId, { nouvelle = null } = {}) {
   const categorie = etat.donnees.categories.find((c) => c.id === categorieId);
+  const dejaOuverte = document.getElementById('feuille').open;
   const corps = ouvrirFeuille(categorie?.nom ?? 'Catégorie', contenuCategorie(categorieId, { donnees: etat.donnees, actions }), { classe: 'feuille--detail' });
-  animerFeuille(corps);
+  if (!dejaOuverte) animerFeuille(corps);
+  const ligne = nouvelle && corps.querySelector(`[data-sous="${CSS.escape(nouvelle)}"]`);
+  if (ligne && !mouvementReduit.matches) {
+    ligne.animate([{ height: '0px', opacity: 0 }, { height: `${ligne.scrollHeight}px`, opacity: 1 }], { duration: 320, easing: 'cubic-bezier(0.2, 1, 0.3, 1)' });
+    rebondir(ligne.querySelector('.rang__emoji'), 1.2);
+  }
 }
 
 // Ajoute une sous-catégorie (son icône reprend celle de la catégorie) ; la feuille reste ouverte
@@ -621,17 +662,19 @@ async function ajouterSousCategorie(categorieId, nom) {
     afficherToast(`« ${nom} » existe déjà`);
     return;
   }
+  const avant = new Set((categorie.sous ?? []).map((s) => s.id));
   if (await executer(() => store.ajouterSousCategorie(categorieId, { nom, emoji: categorie.emoji }))) {
-    afficherToast('Sous-catégorie ajoutée', { coche: true });
     await rafraichir();
-    gererCategorie(categorieId);
+    const ajoutee = etat.donnees.categories.find((c) => c.id === categorieId)?.sous?.find((s) => !avant.has(s.id));
+    gererCategorie(categorieId, { nouvelle: ajoutee?.id });
   }
 }
 
 // Supprime une sous-catégorie : ses dépenses restent dans la catégorie (sans sous-catégorie)
 async function supprimerSousCategorie(categorie, sous) {
   const nombre = etat.donnees.transactions.filter((t) => t.sousCategorieId === sous.id).length;
-  const ok = await demanderConfirmation({
+  // Pas encore utilisée : on la retire tout de suite (comme dans la maquette) ; sinon on demande d'abord
+  const ok = nombre === 0 || await demanderConfirmation({
     titre: `Supprimer « ${sous.nom} » ?`,
     message: nombre > 0
       ? `Ses ${nombre} dépense${nombre > 1 ? 's' : ''} resteront dans « ${categorie.nom} », sans sous-catégorie.`
@@ -639,7 +682,14 @@ async function supprimerSousCategorie(categorie, sous) {
     libelleValider: 'Supprimer',
     danger: true,
   });
-  if (ok && await executer(() => store.supprimerSousCategorie(categorie.id, sous.id))) {
+  if (!ok) return;
+  // La ligne glisse vers la gauche en s'effaçant, puis se replie
+  const ligne = document.querySelector(`#feuille [data-sous="${CSS.escape(sous.id)}"]`);
+  if (ligne && !mouvementReduit.matches) {
+    await ligne.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(-40px)', opacity: 0 }], { duration: 180, fill: 'forwards' }).finished;
+    await ligne.animate([{ height: `${ligne.offsetHeight}px` }, { height: '0px' }], { duration: 220, fill: 'forwards' }).finished;
+  }
+  if (await executer(() => store.supprimerSousCategorie(categorie.id, sous.id))) {
     await rafraichir();
     gererCategorie(categorie.id);
   }
@@ -780,6 +830,7 @@ const actions = {
   },
   changerFiltre(categorieId) {
     etat.filtre = categorieId;
+    entreePrevue = { type: 'liste' }; // les jours filtrés arrivent en cascade, le curseur glisse vers la puce
     rendre();
   },
   // Pas de rendre() ici : l'écran Historique met à jour seulement ses résultats,
@@ -788,8 +839,10 @@ const actions = {
     etat.recherche = texte;
   },
   // Mode discret : masque tous les montants (mémorisé sur cet appareil)
+  // L'interrupteur glisse d'abord (avec son petit rebond), puis l'écran se redessine avec les montants masqués
   basculerDiscret() {
-    changerPreference('discret', !etat.preferences.discret);
+    document.querySelector('#ecran-reglages [role="switch"]')?.setAttribute('aria-checked', String(!etat.preferences.discret));
+    setTimeout(() => changerPreference('discret', !etat.preferences.discret), mouvementReduit.matches ? 0 : 320);
   },
   // La nouvelle apparence s'ouvre en cercle depuis le doigt
   changerTheme(theme) {
@@ -813,13 +866,14 @@ const ORDRE_ECRANS = ['accueil', 'historique', 'epargne', 'budgets', 'reglages']
 let enRoute = false; // un changement d'écran est en cours (on ignore les touchers en rafale)
 
 // Change d'écran : l'ancien glisse et s'efface, puis le nouveau entre en cascade
-async function changerEcran(nomEcran) {
+// pousse : depuis la roue, les Réglages arrivent par la droite en poussant l'écran actuel
+async function changerEcran(nomEcran, { pousse = false } = {}) {
   if (nomEcran === etat.ecran) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (enRoute) return;
   enRoute = true;
   const sens = Math.sign(ORDRE_ECRANS.indexOf(nomEcran) - ORDRE_ECRANS.indexOf(etat.ecran)) || 1;
-  await sortirEcran(document.getElementById(`ecran-${etat.ecran}`), document.getElementById('grand-titre'), sens);
-  entreePrevue = { type: 'ecran', sens };
+  await sortirEcran(document.getElementById(`ecran-${etat.ecran}`), document.getElementById('grand-titre'), sens, pousse);
+  entreePrevue = { type: 'ecran', sens, pousse };
   etat.ecran = nomEcran;
   window.scrollTo(0, 0);
   rendre();
@@ -846,9 +900,13 @@ function brancherEvenements() {
     const onglet = evenement.target.closest('.onglet');
     if (onglet) changerEcran(onglet.dataset.cible);
   });
-  document.getElementById('bouton-reglages').addEventListener('click', () => changerEcran(etat.ecran === 'reglages' ? 'accueil' : 'reglages'));
+  document.getElementById('bouton-reglages').addEventListener('click', () => changerEcran(etat.ecran === 'reglages' ? 'accueil' : 'reglages', { pousse: etat.ecran !== 'reglages' }));
   // Sur l'écran Épargne, le « + » propose directement de mettre de l'argent de côté
-  document.getElementById('bouton-ajouter').addEventListener('click', () => ouvrirAjout(etat.ecran === 'epargne' ? 'epargne' : 'depense'));
+  document.getElementById('bouton-ajouter').addEventListener('click', (evenement) => {
+    // Le « + » tourne d'un quart de tour et demi en ouvrant la saisie
+    if (!mouvementReduit.matches) evenement.currentTarget.querySelector('svg').animate([{ transform: 'rotate(0)' }, { transform: 'rotate(135deg)' }], { duration: 420, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
+    ouvrirAjout(etat.ecran === 'epargne' ? 'epargne' : 'depense');
+  });
 }
 
 /* ===================== Démarrage ===================== */

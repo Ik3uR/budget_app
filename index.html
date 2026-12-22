@@ -40,6 +40,8 @@
     </header>
     <!-- Quand le grand titre a défilé, il réapparaît en petit, centré, sur un fondu flou -->
     <div class="bord-haut" aria-hidden="true"></div>
+    <!-- En bas, un léger flou sous la barre d'onglets : le contenu s'efface doucement derrière le verre -->
+    <div class="bord-bas" aria-hidden="true"></div>
     <p class="barre-titre" id="barre-titre" aria-hidden="true"></p>
 
     <!-- ===== Les 4 écrans : un seul est visible à la fois ===== -->
@@ -107,7 +109,7 @@
   </dialog>
 
   <!-- ===== Message éphémère (toast), annoncé aux lecteurs d'écran ===== -->
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="toast verre" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Message si JavaScript est désactivé -->
   <noscript><p class="noscript">Cette application a besoin de JavaScript pour fonctionner.</p></noscript>

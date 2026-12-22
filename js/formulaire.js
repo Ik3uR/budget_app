@@ -8,7 +8,7 @@ import { moisCommencantLe, bornesDebut } from './periodes.js';
 import { fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { typeDeCategorie, ID_COMPTE_EPARGNE } from './calculs.js';
 import { extraireEmoji } from './emoji.js';
-import { pulser } from './animations.js';
+import { pulser, rebondir, secouer, cascade, placerCurseurSegment } from './animations.js';
 
 // Les trois grandes familles (aussi utilisées pour les catégories)
 const FAMILLES = [['depense', 'Dépense'], ['revenu', 'Revenu'], ['epargne', 'Épargne']];
@@ -242,6 +242,8 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   saisie.setAttribute('inputmode', 'none');
   const selecteurType = creerSelecteurType(famille);
   selecteurType.classList.add('segment--feuille');
+  // Le curseur blanc qui glisse sous le type choisi (comme le choix du thème)
+  selecteurType.prepend(creer('span', { class: 'segment__curseur', 'aria-hidden': 'true' }));
   // Le signe devant le montant : « − » pour une dépense ou un versement, « + » pour un revenu ou un retrait
   const signe = creer('span', { class: 'saisie__signe', 'aria-hidden': 'true' });
   champMontant.querySelector('.montant-saisie').prepend(signe);
@@ -286,7 +288,10 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   formulaire.addEventListener('change', (evenement) => {
     const { name, value } = evenement.target;
     if (name === 'type') {
-      formulaire.querySelector('#pastilles').replaceWith(creerPastilles(categories, value, categorieParDefaut(value)));
+      placerCurseurSegment(selecteurType);
+      const grille = creerPastilles(categories, value, categorieParDefaut(value));
+      formulaire.querySelector('#pastilles').replaceWith(grille);
+      cascade(grille.querySelectorAll('.grille-cat__case'), 18); // les catégories de la nouvelle famille arrivent une à une
       formulaire.querySelector('#sous-pastilles').replaceWith(creerSousPastilles(categories, null, '', value));
       formulaire.querySelector('#pastilles').previousElementSibling.textContent = value === 'epargne' ? 'Compte' : 'Catégorie';
       selecteurSens.hidden = value !== 'epargne';
@@ -299,10 +304,13 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     }
     if (name === 'categorie') {
       // Nouvelle catégorie : ses propres sous-catégories apparaissent (en glissant depuis le haut)
+      // L'icône choisie rebondit ; les sous-catégories arrivent une à une, de la gauche
+      rebondir(evenement.target.parentElement.querySelector('.grille-cat__icone'), 1.22);
       const sousPastilles = creerSousPastilles(categories, value, '', typeDeCategorie(typeSaisi(formulaire)));
       formulaire.querySelector('#sous-pastilles').replaceWith(sousPastilles);
-      sousPastilles.querySelector('.puces').classList.add('pastilles--apparait');
+      cascade(sousPastilles.querySelector('.puces').children, 40, -16);
     }
+    if (name === 'sousCategorie') rebondir(evenement.target.nextElementSibling, 1.1);
     majFrais(); // après le remplacement éventuel des pastilles
   });
 
@@ -318,18 +326,28 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     const resultat = lireFormulaire(formulaire);
     if (resultat.erreur) {
       afficherErreur(formulaire, resultat);
+      // La zone fautive secoue la tête : le montant, ou la grille des catégories
+      secouer(resultat.champ === 'champ-montant' ? formulaire.querySelector('.montant-saisie') : formulaire.querySelector('#pastilles'),
+        resultat.champ === 'champ-montant' ? 12 : 10);
       return;
     }
     boutonValider.disabled = true; // évite un double enregistrement en cas de double appui
     const reussi = await surValider(resultat.valeurs);
     boutonValider.disabled = false;
-    if (reussi !== false) fermerFeuille();
+    if (reussi !== false) {
+      // Le ✓ devient vert et rebondit, puis la feuille redescend
+      const coche = document.getElementById('feuille-valider');
+      coche.classList.add('valide');
+      rebondir(coche, 1.3);
+      setTimeout(fermerFeuille, 260);
+    }
   });
 
   formulaire.querySelector('[data-action="supprimer"]')?.addEventListener('click', () => surSupprimer());
 
   // Le titre reste lu par les lecteurs d'écran ; à l'écran, les onglets Dépense / Revenu / Épargne en tiennent lieu
   ouvrirFeuille(titreFeuille(modification, initial.type), formulaire, { classe: 'feuille--transaction', valider: true });
+  placerCurseurSegment(selecteurType, false);
 }
 
 /**

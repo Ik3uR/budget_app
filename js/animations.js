@@ -46,6 +46,11 @@ export function animerRessort(element, de, a, versStyle, options) {
 const TOUCHABLES = 'button, .produit, .vitrine, label.recherche';
 let enfonce = null;
 
+// (exportée : un geste qui démarre, comme glisser une ligne, relâche l'élément enfoncé)
+export function relacherAppui() {
+  relacher();
+}
+
 function relacher() {
   enfonce?.classList.remove('presse');
   enfonce = null;
@@ -267,17 +272,18 @@ export function animerFeuille(corps) {
 // sens : 1 (onglet à droite), -1 (onglet à gauche)
 
 // Sortie de l'écran actuel ; renvoie une promesse résolue quand il a disparu
-export function sortirEcran(conteneur, titre, sens) {
+// pousse : l'écran est « poussé » vers la gauche (Réglages qui arrivent par la droite, depuis la roue)
+export function sortirEcran(conteneur, titre, sens, pousse = false) {
   if (mouvementReduit.matches || !conteneur) return Promise.resolve();
-  const sortie = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-sens * 24}px)` }];
+  const sortie = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${pousse ? -40 : -sens * 24}px)` }];
   titre?.animate(sortie, { duration: 150, easing: 'ease-in' });
   return conteneur.animate(sortie, { duration: 150, easing: 'ease-in' }).finished.catch(() => {});
 }
 
 // Entrée en cascade : chaque bloc part de 28 px sur le côté, 14 px plus bas, et se pose avec un léger rebond
-export function entrerEcran(conteneur, titre, sens) {
+export function entrerEcran(conteneur, titre, sens, pousse = false) {
   if (mouvementReduit.matches) return;
-  const dx = sens * 28;
+  const dx = pousse ? 60 : sens * 28;
   [titre, ...conteneur.children].filter(Boolean).slice(0, 12).forEach((element, i) => element.animate(
     [{ opacity: 0, transform: `translate(${dx}px, 14px) scale(0.985)` }, { opacity: 1, transform: 'none' }],
     { duration: 560, delay: i * 38, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.12)', fill: 'backwards' },
@@ -420,4 +426,68 @@ export function changerAvecCercle(appliquer) {
 export function pulser(element) {
   if (mouvementReduit.matches || !element) return;
   element.animate([{ transform: 'scale(1.07)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+}
+
+/* ===================== Petits gestes de la maquette : rebond, secousse, cascade ===================== */
+// Rebond : l'élément grossit en penchant, se tasse, puis reprend sa taille (sélection, validation)
+export function rebondir(element, fort = 1.2) {
+  if (mouvementReduit.matches || !element) return;
+  element.animate([{ transform: 'scale(1)' }, { transform: `scale(${fort}) rotate(-5deg)`, offset: 0.35 }, { transform: 'scale(0.94)', offset: 0.7 }, { transform: 'scale(1)' }],
+    { duration: 480, easing: 'ease-out' });
+}
+// Secousse horizontale : « non » (montant manquant, catégorie oubliée, plafond dépassé)
+export function secouer(element, force = 9) {
+  if (mouvementReduit.matches || !element) return;
+  element.animate([0, -force, force * 0.9, -force * 0.7, force * 0.45, -force * 0.2, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+    { duration: 420, easing: 'ease-out' });
+}
+// Cascade : des éléments apparaissent l'un après l'autre (pas : écart en ms, dx : d'où ils arrivent)
+export function cascade(elements, pas = 30, dx = 0) {
+  if (mouvementReduit.matches) return;
+  [...elements].forEach((element, i) => element.animate(
+    [{ opacity: 0, transform: `translate(${dx}px, 8px) scale(0.9)` }, { opacity: 1, transform: 'none' }],
+    { duration: 380, delay: i * pas, easing: 'cubic-bezier(0.2, 1.2, 0.4, 1)', fill: 'backwards' },
+  ));
+}
+// Curseur d'un sélecteur à boutons radio (Dépense / Revenu / Épargne) : il glisse sous l'option cochée
+export function placerCurseurSegment(segment, anime = true) {
+  const curseur = segment.querySelector('.segment__curseur');
+  const label = segment.querySelector('input:checked + label');
+  if (!curseur || !label) return;
+  const avant = { gauche: curseur.offsetLeft, largeur: curseur.offsetWidth };
+  Object.assign(curseur.style, { opacity: '1', left: `${label.offsetLeft}px`, top: `${label.offsetTop}px`, width: `${label.offsetWidth}px`, height: `${label.offsetHeight}px` });
+  if (anime && !mouvementReduit.matches && avant.largeur) {
+    curseur.animate([{ left: `${avant.gauche}px`, width: `${avant.largeur}px` }, { left: `${label.offsetLeft}px`, width: `${label.offsetWidth}px` }],
+      { duration: 480, easing: 'cubic-bezier(0.3, 1.35, 0.5, 1)' });
+  }
+}
+
+/* ===================== Nouvelle ligne surlignée, confettis ===================== */
+// La ligne qui vient d'être ajoutée glisse depuis le haut et s'illumine de rose un court instant
+export function surligner(ligne) {
+  if (mouvementReduit.matches) return;
+  ligne.animate([{ transform: 'translateY(-20px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 500, easing: 'cubic-bezier(0.2, 1.3, 0.4, 1)' });
+  const fond = ligne.querySelector('.rang');
+  fond?.animate([{ backgroundColor: 'color-mix(in srgb, var(--rose) 28%, transparent)' }, { backgroundColor: getComputedStyle(fond).backgroundColor }], { duration: 1600, easing: 'ease-out' });
+}
+
+// Confettis (objectif d'épargne atteint) : 46 petits rectangles lancés en l'air depuis (x, y), qui retombent en tournant
+export function feter(x = window.innerWidth / 2, y = window.innerHeight * 0.45) {
+  if (mouvementReduit.matches) return;
+  const couleurs = ['#ec5482', '#ae6dee', '#4e8cff', '#00b474', '#d9a43a', '#ffd34d'];
+  for (let i = 0; i < 46; i++) {
+    const morceau = document.createElement('i');
+    morceau.className = 'confetti';
+    morceau.style.background = couleurs[i % couleurs.length];
+    document.body.append(morceau);
+    const ax = x + (Math.random() - 0.5) * 340;
+    const ay = y - 120 - Math.random() * 260;
+    const fy = ay + 360 + Math.random() * 300;
+    const tour = (Math.random() - 0.5) * 1080;
+    morceau.animate([
+      { transform: `translate(${x}px, ${y}px) rotate(0) scale(0.4)`, opacity: 1 },
+      { transform: `translate(${ax}px, ${ay}px) rotate(${tour / 2}deg) scale(1)`, offset: 0.35, easing: 'ease-in' },
+      { transform: `translate(${ax + (Math.random() - 0.5) * 80}px, ${fy}px) rotate(${tour}deg) scale(0.9)`, opacity: 0 },
+    ], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)' }).finished.then(() => morceau.remove());
+  }
 }

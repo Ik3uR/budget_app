@@ -1,7 +1,9 @@
 // Composants d'interface génériques : création d'éléments, feuille modale, confirmation, toast.
 // Ce fichier ne connaît pas les données métier : il fournit des briques aux autres modules.
 
-import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort } from './animations.js';
+import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort, relacherAppui } from './animations.js';
+
+const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 import { iconeDeCategorie, iconePourEmoji, couleurIcone } from './icones.js';
 
 /**
@@ -87,31 +89,29 @@ export function etatVide(emoji, titre, texte) {
 
 let minuteurToast = null;
 
-// Petite coche dans un rond, qui se dessine quand le toast apparaît (animation en CSS)
-function creerCoche() {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'toast__coche');
-  svg.setAttribute('aria-hidden', 'true');
-  const rond = document.createElementNS(ns, 'circle');
-  rond.setAttribute('cx', '12');
-  rond.setAttribute('cy', '12');
-  rond.setAttribute('r', '11'); // un peu plus petit que la zone de dessin : le rebond n'est pas rogné
-  const trait = document.createElementNS(ns, 'path');
-  trait.setAttribute('d', 'M7 12.5l3.2 3.2L17 9');
-  svg.append(rond, trait);
-  return svg;
-}
-
 /**
  * Affiche un court message en bas de l'écran.
- * Options : coche (coche animée devant le texte), action ({ libelle, surClic } : ex. « Annuler »).
+ * Options : coche (pastille avec une coche), icone ('coche', 'corbeille' ou 'alerte'),
+ * action ({ libelle, surClic } : ex. « Annuler »).
  * Avec une action, le message reste plus longtemps (5 s) pour laisser le temps de toucher le bouton.
  */
-export function afficherToast(message, { coche = false, action = null } = {}) {
+export function afficherToast(message, { coche = false, action = null, icone: nomIcone = null } = {}) {
   const toast = document.getElementById('toast');
-  const masquer = () => toast.classList.remove('toast--visible');
+  // Une capsule de verre en bas de l'écran (comme dans la maquette) : une pastille ronde rose avec une icône,
+  // le message, et éventuellement « Annuler ». Elle monte sur un ressort, son icône rebondit.
+  const ICONES_TOAST = {
+    coche: 'M5 12.5l4.5 4.5L19 7.5',
+    corbeille: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+    alerte: 'M12 8v5M12 16.5h.01',
+  };
+  const pastille = creer('span', { class: 'toast__icone', 'aria-hidden': 'true' }, icone(ICONES_TOAST[nomIcone ?? (coche ? 'coche' : 'alerte')]));
+  const masquer = () => {
+    if (!toast.classList.contains('toast--visible')) return;
+    toast.classList.remove('toast--visible');
+    if (!mouvementReduit.matches) {
+      toast.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(140px)', opacity: 0 }], { duration: 220, easing: 'ease-in' });
+    }
+  };
   const bouton = action && creer('button', {
     type: 'button',
     class: 'toast__action',
@@ -121,13 +121,14 @@ export function afficherToast(message, { coche = false, action = null } = {}) {
       action.surClic();
     },
   }, action.libelle);
-  remplir(toast, coche && creerCoche(), creer('span', {}, message), bouton);
-  // On retire puis remet la classe : l'animation de la coche se rejoue à chaque toast
-  toast.classList.remove('toast--visible');
-  void toast.offsetWidth;
+  remplir(toast, pastille, creer('b', {}, message), bouton);
   toast.classList.add('toast--visible');
+  animerRessort(toast, 140, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 300, amorti: 24 });
+  if (!mouvementReduit.matches) {
+    pastille.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35) rotate(-5deg)', offset: 0.35 }, { transform: 'scale(0.94)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 480, delay: 120, easing: 'ease-out' });
+  }
   clearTimeout(minuteurToast);
-  minuteurToast = setTimeout(masquer, action ? 5000 : 2500);
+  minuteurToast = setTimeout(masquer, action ? 5000 : 3800);
 }
 
 /* ===================== Feuille modale (bottom sheet) ===================== */
@@ -140,6 +141,7 @@ const feuille = document.getElementById('feuille');
 export function ouvrirFeuille(titre, contenu, { classe = null, valider = false } = {}) {
   document.getElementById('feuille-titre').textContent = titre;
   document.getElementById('feuille-valider').hidden = !valider;
+  document.getElementById('feuille-valider').classList.remove('valide');
   feuille.className = classe ? `feuille ${classe}` : 'feuille';
   const corps = document.getElementById('feuille-corps');
   remplir(corps, contenu);
@@ -215,6 +217,7 @@ function brancherGlissementFeuille() {
     if (!geste.actif) { geste.actif = true; feuille.setPointerCapture(evenement.pointerId); }
     const y = geste.dy > 0 ? geste.dy : geste.dy * 0.2;
     feuille.style.transform = `translateY(${y}px)`;
+    feuille.style.setProperty('--voile', String(Math.max(0.2, 1 - y / 500))); // le fond s'éclaircit en tirant
   });
   const fin = (evenement) => {
     if (!geste || evenement.pointerId !== geste.id) return;
@@ -222,6 +225,7 @@ function brancherGlissementFeuille() {
     geste = null;
     if (!actif) return;
     const vitesse = dy / Math.max(1, performance.now() - t0); // en px par milliseconde
+    feuille.style.removeProperty('--voile');
     if (dy > 130 || vitesse > 0.8) fermerFeuille(Math.max(0, dy));
     else animerRessort(feuille, dy > 0 ? dy : dy * 0.2, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 340, amorti: 26 });
   };
@@ -277,90 +281,106 @@ export function informer(titre, message) {
 
 /* ===================== Ligne qu'on fait glisser (Historique) ===================== */
 
-const SEUIL_GLISSEMENT = 0.35; // part de la largeur à dépasser pour déclencher l'action
+// Ligne ouverte (glissée à moitié, bouton « Supprimer » visible) : une seule à la fois
+let ligneOuverte = null;
+const LARGEUR_OUVERTE = 92; // px découverts quand la ligne reste ouverte
 
 /**
- * Rend une ligne de liste « glissable » :
- * - vers la gauche → surGauche() (ex. supprimer), vers la droite → surDroite() (ex. modifier).
- * ligne : le <li> qui contient le bouton de la ligne. Le simple toucher garde son effet normal.
+ * Rend une ligne de l'historique « glissable » vers la gauche, comme dans Mail ou Messages :
+ * - en glissant, un fond rouge apparaît avec une corbeille qui grossit ;
+ * - lâchée après 50 px : la ligne reste ouverte, le bouton « Supprimer » est visible ;
+ * - tirée au-delà de la moitié : le fond fonce, la corbeille rebondit, et au lâcher la ligne
+ *   part à gauche, se replie, puis surGauche() supprime la transaction.
+ * Le simple toucher garde son effet normal (ouvrir la modification).
  * Le geste ne démarre que s'il est franchement horizontal : le défilement vertical n'est pas gêné.
  */
-export function rendreGlissable(ligne, { libelleGauche, surGauche, libelleDroite, surDroite }) {
+export function rendreGlissable(ligne, { libelleGauche = 'Supprimer', surGauche }) {
   const contenu = ligne.firstElementChild;
   ligne.classList.add('glissable');
-  ligne.prepend(
-    creer('div', { class: 'glissable__fond glissable__fond--modifier', 'aria-hidden': 'true' }, creer('span', {}, libelleDroite)),
-    creer('div', { class: 'glissable__fond glissable__fond--supprimer', 'aria-hidden': 'true' }, creer('span', {}, libelleGauche)),
-  );
-  const fondModifier = ligne.querySelector('.glissable__fond--modifier');
-  const fondSupprimer = ligne.querySelector('.glissable__fond--supprimer');
+  const corbeille = icone('M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6');
+  const fond = creer('button', { type: 'button', class: 'glissable__fond', tabindex: '-1', 'aria-hidden': 'true', onclick: () => supprimer() },
+    corbeille, creer('span', {}, libelleGauche));
+  ligne.prepend(fond);
 
-  let depart = null; // { x, y } au début du toucher
-  let horizontal = false; // vrai une fois qu'on sait que le geste est horizontal
-  let dx = 0;
+  let geste = null; // { x, y, dx, horizontal } pendant le toucher
+  let position = 0; // décalage actuel de la ligne (0 : fermée, -92 : ouverte)
   let aGlisse = false; // pour annuler le « clic » qui suit un glissement
 
-  const nettoyer = () => ligne.classList.remove('glissable--actif', 'glissable--relache', 'glissable--pret');
-  const remettre = () => {
-    contenu.style.transform = '';
-    // Sans animation (réglage « réduire les animations »), aucun transitionend n'arrivera
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return nettoyer();
-    ligne.classList.add('glissable--relache');
-    contenu.addEventListener('transitionend', nettoyer, { once: true });
+  const poser = (x) => {
+    position = x;
+    contenu.style.transform = `translateX(${x}px)`;
+    fond.style.opacity = x < -1 ? '1' : '0';
+    const passe = -x > ligne.offsetWidth * 0.5;
+    corbeille.style.transform = `scale(${0.7 + Math.min(1, -x / (ligne.offsetWidth * 0.5)) * 0.5})`;
+    if (passe !== ligne.classList.contains('glissable--pret')) {
+      ligne.classList.toggle('glissable--pret', passe);
+      // Le seuil est franchi : la corbeille rebondit (on sent que lâcher va supprimer)
+      if (passe) corbeille.animate([{ scale: '1' }, { scale: '1.3' }, { scale: '1' }], { duration: 320, easing: 'ease-out' });
+    }
+  };
+  const allerA = (x) => {
+    const depart = position;
+    poser(x);
+    corbeille.style.transform = '';
+    animerRessort(contenu, depart, x, (v) => ({ transform: `translateX(${v}px)` }), { raideur: 300, amorti: 26 });
+    if (x === 0) setTimeout(() => { if (position === 0) fond.style.opacity = '0'; }, 300);
+  };
+  const fermer = () => { allerA(0); if (ligneOuverte === fermer) ligneOuverte = null; };
+  // Suppression : la ligne file à gauche, puis sa hauteur se replie, puis la transaction est supprimée
+  const supprimer = async () => {
+    if (ligneOuverte === fermer) ligneOuverte = null;
+    if (!mouvementReduit.matches) {
+      await contenu.animate([{ transform: `translateX(${position}px)` }, { transform: 'translateX(-110%)' }],
+        { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished;
+      await ligne.animate([{ height: `${ligne.offsetHeight}px` }, { height: '0px' }],
+        { duration: 240, easing: 'ease-in-out', fill: 'forwards' }).finished;
+    }
+    surGauche();
   };
 
   contenu.addEventListener('pointerdown', (evenement) => {
     if (evenement.pointerType === 'mouse' && evenement.button !== 0) return;
-    depart = { x: evenement.clientX, y: evenement.clientY };
-    horizontal = false;
-    dx = 0;
+    // Toucher une autre ligne referme celle qui était ouverte
+    if (ligneOuverte && ligneOuverte !== fermer) ligneOuverte();
+    geste = { x: evenement.clientX, y: evenement.clientY, depart: position, horizontal: false };
     aGlisse = false;
   });
   contenu.addEventListener('pointermove', (evenement) => {
-    if (!depart) return;
-    const ecartX = evenement.clientX - depart.x;
-    const ecartY = evenement.clientY - depart.y;
-    if (!horizontal) {
-      // On attend 10 px de mouvement pour décider : horizontal → glissement, vertical → on laisse défiler
-      if (Math.abs(ecartX) < 10 && Math.abs(ecartY) < 10) return;
-      if (Math.abs(ecartY) > Math.abs(ecartX)) { depart = null; return; }
-      horizontal = true;
+    if (!geste) return;
+    const ecartX = evenement.clientX - geste.x;
+    const ecartY = evenement.clientY - geste.y;
+    if (!geste.horizontal) {
+      // On attend 8 px de mouvement pour décider : horizontal → glissement, vertical → on laisse défiler
+      if (Math.abs(ecartX) < 8 && Math.abs(ecartY) < 8) return;
+      if (Math.abs(ecartX) < Math.abs(ecartY) * 1.2) { geste = null; return; }
+      geste.horizontal = true;
       aGlisse = true;
       contenu.setPointerCapture(evenement.pointerId);
-      ligne.classList.remove('glissable--relache');
-      ligne.classList.add('glissable--actif');
+      relacherAppui();
     }
-    dx = ecartX;
-    contenu.style.transform = `translateX(${dx}px)`;
-    // Un seul fond visible : celui du côté découvert
-    fondModifier.style.visibility = dx > 0 ? 'visible' : 'hidden';
-    fondSupprimer.style.visibility = dx < 0 ? 'visible' : 'hidden';
-    ligne.classList.toggle('glissable--pret', Math.abs(dx) > ligne.offsetWidth * SEUIL_GLISSEMENT);
+    let x = geste.depart + ecartX;
+    if (x > 0) x *= 0.2; // vers la droite, la ligne résiste
+    poser(x);
   });
   const fin = () => {
-    if (!depart) return;
-    depart = null;
+    if (!geste) return;
+    const { horizontal } = geste;
+    geste = null;
     if (!horizontal) return;
-    const largeur = ligne.offsetWidth;
-    if (dx < -largeur * SEUIL_GLISSEMENT) {
-      // Supprimer : la ligne part complètement à gauche, puis l'action s'exécute
-      ligne.classList.add('glissable--relache');
-      contenu.style.transform = `translateX(${-largeur}px)`;
-      setTimeout(surGauche, 180);
-    } else if (dx > largeur * SEUIL_GLISSEMENT) {
-      remettre();
-      surDroite();
-    } else {
-      remettre();
-    }
+    ligne.classList.remove('glissable--pret');
+    if (-position > ligne.offsetWidth * 0.5) supprimer();
+    else if (position < -50) { allerA(-LARGEUR_OUVERTE); ligneOuverte = fermer; }
+    else fermer();
   };
   contenu.addEventListener('pointerup', fin);
-  contenu.addEventListener('pointercancel', () => { depart = null; if (horizontal) remettre(); });
-  // Le navigateur envoie un « click » à la fin du geste : on l'ignore s'il y a eu glissement
+  contenu.addEventListener('pointercancel', fin);
+  // Le navigateur envoie un « click » à la fin du geste : on l'ignore s'il y a eu glissement.
+  // Toucher une ligne ouverte la referme (au lieu d'ouvrir la modification).
   contenu.addEventListener('click', (evenement) => {
-    if (aGlisse) {
+    if (aGlisse || position !== 0) {
       evenement.stopImmediatePropagation();
       evenement.preventDefault();
+      if (!aGlisse) fermer();
       aGlisse = false;
     }
   }, { capture: true });

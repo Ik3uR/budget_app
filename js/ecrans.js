@@ -18,6 +18,7 @@ import {
 import { creerGraphiqueEvolution } from './charts.js';
 import { TEINTES, illustrationCartes, illustrationCadran, illustrationBocal, illustrationCourbe } from './illustrations.js';
 import { versElement, iconeDeCategorie } from './icones.js';
+import { cascade } from './animations.js';
 import { trouverSousCategorie, totauxParSousCategorie } from './souscategories.js';
 
 /* ===================== Outils communs ===================== */
@@ -121,6 +122,15 @@ export function montantAvecCentimes(texte) {
   return virgule === -1 ? [texte] : [texte.slice(0, virgule), creer('small', {}, texte.slice(virgule))];
 }
 
+// Nombre qui « défile » jusqu'à sa valeur (app.js) : à chaque affichage, il part de la dernière valeur
+// montrée sous la même clé (ex. en changeant de mois). depuis : valeur de départ la toute première fois
+// (0 : il défile dès l'ouverture ; rien : il s'affiche directement). format : gros, euro, rond, signe, pct, entier.
+function compte(cle, valeur, format, texte, depuis = null) {
+  return creer('span', {
+    'data-compte': cle, 'data-valeur': String(valeur), 'data-format': format, ...(depuis !== null ? { 'data-depuis': String(depuis) } : {}),
+  }, texte);
+}
+
 // Bouton pilule ; variante : 'verre' (second bouton d'une carte) ou 'grise'
 function pilule(texte, onclick, variante = null) {
   return creer('button', { type: 'button', class: `pilule${variante ? ` pilule--${variante}` : ''}`, onclick }, texte);
@@ -206,22 +216,22 @@ function jourLong(date) {
 // La vitrine du solde : les cartes bancaires sur un halo rose, le solde au centre, puis les trois totaux du mois
 function vitrine(totaux, mois, cumul) {
   const resultat = totaux.solde;
-  const total = (libelle, montant) => creer('span', {},
+  const total = (cle, libelle, montant) => creer('span', {},
     creer('span', { class: 'vitrine__libelle' }, libelle),
-    creer('span', { class: 'vitrine__valeur montant' }, formaterMontantCourtArrondi(montant)));
+    creer('span', { class: 'vitrine__valeur montant' }, compte(cle, montant, 'rond', formaterMontantCourtArrondi(montant), 0)));
   return creer('article', { class: 'vitrine', style: teinte('rose') },
     creer('div', { class: 'vitrine__image carte__image', 'aria-hidden': 'true' }, dessin(illustrationCartes('rose'))),
     creer('div', { class: 'vitrine__corps' },
       creer('p', { class: 'vitrine__surtitre' }, 'Solde du compte'),
-      // data-valeur : le solde « défile » jusqu'à sa valeur à l'affichage (app.js)
-      creer('p', { class: `vitrine__montant montant${cumul < 0 ? ' vitrine__montant--negatif' : ''}`, 'data-valeur': String(cumul) },
-        montantAvecCentimes(formaterMontant(cumul))),
+      // Le solde et les totaux « défilent » jusqu'à leur valeur (depuis 0 à l'ouverture, puis d'un mois à l'autre)
+      creer('p', { class: `vitrine__montant montant${cumul < 0 ? ' vitrine__montant--negatif' : ''}` },
+        compte('solde', cumul, 'gros', montantAvecCentimes(formaterMontant(cumul)), 0)),
       creer('p', { class: `vitrine__puce${resultat < 0 ? ' vitrine__puce--negatif' : ''}` },
-        `${majuscule(nomDuMoisSeul(mois))} : ${resultat > 0 ? '+' : ''}${formaterMontant(resultat)}`),
+        `${majuscule(nomDuMoisSeul(mois))} : `, compte('resultat', resultat, 'signe', `${resultat > 0 ? '+' : ''}${formaterMontant(resultat)}`, 0)),
       creer('div', { class: 'vitrine__totaux' },
-        total('Reçu', totaux.revenus),
-        total('Dépensé', totaux.depenses),
-        total('Mis de côté', totaux.epargne + totaux.frais))));
+        total('recu', 'Reçu', totaux.revenus),
+        total('depense', 'Dépensé', totaux.depenses),
+        total('cote', 'Mis de côté', totaux.epargne + totaux.frais))));
 }
 
 // « Il reste 19 jours », « Mois terminé » ou « Le mois n'a pas commencé »
@@ -245,7 +255,9 @@ function produitBudget(donnees, totaux, mois, moisCourant, actions, { surtitre, 
   const etat = calculerEtatBudget(totaux.depenses, donnees.budgetGlobal);
   return produit({
     teinte: 'bleu', illustration: illustrationCadran('bleu', etat.pourcentage), cle, seul, surtitre,
-    titre: etat.reste >= 0 ? `${formaterMontant(etat.reste)} restants` : `Dépassé de ${formaterMontant(-etat.reste)}`,
+    titre: etat.reste >= 0
+      ? [compte(`reste-${cle}`, etat.reste, 'euro', formaterMontant(etat.reste)), ' restants']
+      : ['Dépassé de ', compte(`reste-${cle}`, -etat.reste, 'euro', formaterMontant(-etat.reste))],
     texte: [`${formaterMontant(etat.depense)} dépensés sur ${formaterMontantCourt(etat.plafond)}`, seul ? null : texteJoursRestants(donnees, mois, moisCourant)],
     boutons: bouton,
   });
@@ -263,6 +275,11 @@ function etatEpargne(donnees, fin) {
   return { solde, objectif, utilise, pourcent, texte };
 }
 
+// Avancée vers l'objectif du compte épargne à la fin du mois affiché (0 à 100) : pour fêter l'objectif atteint
+export function avancementObjectif(donnees, mois) {
+  return etatEpargne(donnees, finPeriode(mois, donnees.debutsMois)).pourcent;
+}
+
 // Carte « produit » du compte épargne, avec le bocal qui se remplit
 function produitEpargne(donnees, fin, actions, { surtitre, boutons, texteEnPlus = null }) {
   const e = etatEpargne(donnees, fin);
@@ -270,8 +287,10 @@ function produitEpargne(donnees, fin, actions, { surtitre, boutons, texteEnPlus 
     teinte: 'or',
     illustration: illustrationBocal('or', e.pourcent, e.objectif ? `de ${formaterMontantCourt(e.objectif)}` : 'sans objectif'),
     cle: 'bocal', surtitre,
-    titre: montantAvecCentimes(formaterMontant(e.solde)),
-    texte: [e.texte, texteEnPlus],
+    titre: compte('livret', e.solde, 'gros', montantAvecCentimes(formaterMontant(e.solde))),
+    texte: [e.objectif && e.pourcent < 100
+      ? [compte('pct', e.pourcent, 'pct', `${e.pourcent} %`), ` de l’objectif de ${formaterMontantCourt(e.objectif)}`]
+      : e.texte, texteEnPlus],
     boutons,
   });
 }
@@ -391,16 +410,11 @@ function rangTransaction(transaction, categorie, { balise = 'div', attributs = {
 }
 
 // Une ligne de l'historique : un toucher ouvre la modification ;
-// glissée vers la droite elle s'ouvre aussi, vers la gauche elle est supprimée (avec « Annuler »)
+// glissée vers la gauche elle est supprimée (avec « Annuler »), comme dans la maquette
 function ligneTransaction(transaction, categorie, actions) {
-  const ligne = creer('li', {},
+  const ligne = creer('li', { 'data-transaction': transaction.id },
     rangTransaction(transaction, categorie, { balise: 'button', attributs: { onclick: () => actions.modifierTransaction(transaction) } }));
-  return rendreGlissable(ligne, {
-    libelleGauche: 'Supprimer',
-    surGauche: () => actions.supprimerTransaction(transaction),
-    libelleDroite: 'Modifier',
-    surDroite: () => actions.modifierTransaction(transaction),
-  });
+  return rendreGlissable(ligne, { libelleGauche: 'Supprimer', surGauche: () => actions.supprimerTransaction(transaction) });
 }
 
 // Un jour : « Samedi 12 décembre » et son total, puis ses transactions dans une carte
@@ -425,13 +439,13 @@ function pucesFiltre(categories, filtre, actions) {
 // Le bilan du mois en haut de l'historique : dépensé, reçu, nombre de transactions
 function bilan(duMois) {
   const totaux = calculerTotaux(duMois);
-  const case_ = (libelle, valeur, classe = '') => creer('span', {},
+  const case_ = (libelle, contenu, classe = '') => creer('span', {},
     creer('span', { class: 'bilan__libelle' }, libelle),
-    creer('span', { class: `bilan__valeur montant ${classe}` }, valeur));
+    creer('span', { class: `bilan__valeur montant ${classe}` }, contenu));
   return creer('div', { class: 'bilan' },
-    case_('Dépensé', formaterMontant(totaux.depenses)),
-    case_('Reçu', formaterMontant(totaux.revenus), 'bilan__valeur--plus'),
-    case_('Transactions', String(duMois.length)));
+    case_('Dépensé', compte('h-dep', totaux.depenses, 'euro', formaterMontant(totaux.depenses))),
+    case_('Reçu', compte('h-recu', totaux.revenus, 'euro', formaterMontant(totaux.revenus)), 'bilan__valeur--plus'),
+    case_('Transactions', compte('h-nb', duMois.length, 'entier', String(duMois.length))));
 }
 
 // Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), bilan, filtres, jours
@@ -446,7 +460,11 @@ export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre
     enterkeyhint: 'search',
     autocomplete: 'off',
     value: recherche,
-    oninput: (evenement) => { actions.changerRecherche(evenement.target.value); afficher(evenement.target.value); },
+    oninput: (evenement) => {
+      actions.changerRecherche(evenement.target.value);
+      afficher(evenement.target.value);
+      cascade(resultats.querySelectorAll(':scope > section'), 30); // les résultats arrivent en cascade
+    },
   });
   remplir(conteneur,
     pucesMois(donnees, mois, moisCourant, actions),
@@ -483,7 +501,7 @@ function contenuHistorique(donnees, mois, filtre, texte, actions) {
     utilisees.length > 0 && pucesFiltre(utilisees, filtreActif, actions),
     vide,
     grouperParJour(visibles).map((g) => groupeJour(g, categorie, actions)),
-    visibles.length > 0 && creer('p', { class: 'note-bas' }, 'Touche une ligne pour la modifier, glisse-la vers la gauche pour la supprimer.'),
+    visibles.length > 0 && creer('p', { class: 'note-bas' }, 'Glisse une ligne vers la gauche pour la supprimer.'),
   ];
 }
 
@@ -911,6 +929,7 @@ export function contenuCategorie(categorieId, { donnees, actions }) {
       creer('h3', { class: 'feuille__section' }, 'Sous-catégories'),
       creer('div', { class: 'groupe groupe--feuille' },
         (c.sous ?? []).map((s) => rang({
+          attributs: { 'data-sous': s.id },
           icone: emojiRang(s, couleur),
           nom: s.nom,
           droite: creer('button', { type: 'button', class: 'corbeille', 'aria-label': `Supprimer la sous-catégorie ${s.nom}`, onclick: () => actions.supprimerSousCategorie(c, s) }, trait('corbeille')),

@@ -236,6 +236,8 @@ Le reste de l'application (`app.js`, les écrans…) n'a pas à changer.
 - L'export CSV neutralise les cellules commençant par `=`, `+`, `-` ou `@`, pour qu'un tableur ne les exécute pas comme des formules.
 - Le réglage « réduire les animations » du téléphone est respecté : fond immobile, pas d'animation d'arrivée ni de rebond. Le fond peut aussi être figé dans les Réglages.
 - Les gestes ont toujours un équivalent au toucher : une ligne de l'historique s'ouvre d'un simple toucher (avec « Supprimer » dans la fiche), et une feuille se ferme avec ✕ ou la touche Échap.
+- Glisser une ligne de l'historique vers la gauche : lâchée tôt, elle reste ouverte sur un bouton « Supprimer » ; tirée au-delà de la moitié, elle est supprimée. Chaque suppression ou ajout propose « Annuler » pendant 5 s dans le toast.
+- Les retours de la maquette animée : nombres qui défilent depuis leur dernière valeur, secousse quand la saisie est incomplète, ✓ qui devient vert, nouvelle ligne surlignée, confettis quand l'objectif d'épargne est atteint (tous coupés si « réduire les animations » est actif).
 - Les puces, les sélecteurs et la roue des Réglages indiquent leur état aux lecteurs d'écran (`aria-pressed`).
 
 ---
