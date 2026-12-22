@@ -1,7 +1,7 @@
 // Feuilles de saisie (transaction, plafond, objectif, catégorie, PEA…).
 // Transaction : une saisie en 3 gestes → « + », taper le montant au pavé, toucher une catégorie, valider.
 
-import { creer, ouvrirFeuille, fermerFeuille, iconeCategorie, couleurCategorie } from './ui.js';
+import { creer, remplir, icone, ouvrirFeuille, fermerFeuille, iconeCategorie, couleurCategorie } from './ui.js';
 import { parserMontant, centimesVersSaisie, formaterMontantVisible as formaterMontant } from './money.js';
 import { aujourdhui, estDateValide, nomDuMois, dateLongue, libelleJour } from './dates.js';
 import { moisCommencantLe, bornesDebut } from './periodes.js';
@@ -257,6 +257,8 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     selecteurSens,
     creer('p', { class: 'feuille__etiquette' }, famille === 'epargne' ? 'Compte' : 'Catégorie'),
     creerPastilles(categories, famille, initial.categorieId ?? categorieParDefaut(famille)),
+    // La grille repliée : une seule ligne « ⚽ Sport · Changer › », pour laisser la place au pavé
+    creer('button', { type: 'button', class: 'categorie-choisie', id: 'categorie-choisie', hidden: true }),
     creerSousPastilles(categories, initial.categorieId, initial.sousCategorieId ?? '', famille),
     creer('p', { class: 'erreur', role: 'alert', hidden: true }),
     creerPave(saisie),
@@ -267,6 +269,62 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     ),
   );
   majSigne();
+
+  /* --- La grille des catégories se replie une fois la catégorie choisie ---
+     La grille de 3 lignes pousse le pavé tout en bas : sur téléphone, on ne voyait plus le montant en tapant.
+     Dès qu'une catégorie est choisie, la grille se replie en une ligne (icône, nom, « Changer ») et le pavé
+     remonte. Toucher cette ligne redéplie la grille. */
+  const resume = formulaire.querySelector('#categorie-choisie');
+  const HAUTEUR_RESUME = 58; // px : hauteur de la ligne repliée (vers laquelle la grille se tasse)
+  const lent = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Remplit la ligne repliée avec la catégorie cochée ; faux si aucune n'est cochée
+  const majResume = () => {
+    const coche = formulaire.querySelector('input[name="categorie"]:checked');
+    if (!coche) return false;
+    const label = coche.nextElementSibling;
+    resume.style.setProperty('--c', coche.parentElement.style.getPropertyValue('--c'));
+    resume.setAttribute('aria-label', `${label.textContent.trim()} : changer de catégorie`);
+    remplir(resume,
+      // (icône redessinée, pas copiée : la copie pointerait vers les dégradés de la grille, cachée, donc invisibles)
+      creer('span', { class: 'grille-cat__icone', 'aria-hidden': 'true' }, iconeCategorie(categories.find((c) => c.id === coche.value), 34)),
+      creer('span', { class: 'categorie-choisie__nom' }, label.querySelector('.grille-cat__nom').textContent),
+      creer('span', { class: 'categorie-choisie__changer' }, 'Changer', icone('M9 18l6-6-6-6')));
+    return true;
+  };
+  const replier = (anime = true) => {
+    const grille = formulaire.querySelector('#pastilles');
+    if (grille.hidden || !majResume()) return;
+    const montrer = () => {
+      grille.hidden = true;
+      resume.hidden = false;
+      if (anime && !lent()) {
+        resume.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 1.2, 0.4, 1)' });
+        rebondir(resume.querySelector('.grille-cat__icone'), 1.15);
+      }
+    };
+    if (!anime || lent()) { montrer(); return; }
+    // La grille se tasse vers la hauteur de la ligne en s'effaçant, puis la ligne apparaît
+    grille.style.overflow = 'hidden';
+    grille.animate([{ height: `${grille.offsetHeight}px`, opacity: 1 }, { height: `${HAUTEUR_RESUME}px`, opacity: 0 }],
+      { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }).finished.then(() => { grille.style.overflow = ''; montrer(); }, montrer);
+  };
+  const deplier = () => {
+    const grille = formulaire.querySelector('#pastilles');
+    resume.hidden = true;
+    grille.hidden = false;
+    if (lent()) return;
+    grille.style.overflow = 'hidden';
+    grille.animate([{ height: `${HAUTEUR_RESUME}px` }, { height: `${grille.offsetHeight}px` }],
+      { duration: 300, easing: 'cubic-bezier(0.2, 1, 0.3, 1)' }).finished.finally(() => { grille.style.overflow = ''; });
+    cascade(grille.querySelectorAll('.grille-cat__case'), 14);
+  };
+  resume.addEventListener('click', deplier);
+  // Toucher la catégorie déjà choisie (après « Changer ») replie aussi la grille : aucun « change » n'est émis
+  formulaire.addEventListener('click', (evenement) => {
+    const label = evenement.target.closest('.grille-cat__case label');
+    if (label && document.getElementById(label.htmlFor)?.checked) replier();
+  });
+  replier(false); // catégorie déjà connue (modification, compte d'épargne) : la grille est repliée dès l'ouverture
 
   // Le ✓ de validation prend la couleur de la catégorie choisie (rose tant qu'aucune n'est choisie)
   const majCouleurValider = () => {
@@ -300,7 +358,9 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
       placerCurseurSegment(selecteurType);
       const grille = creerPastilles(categories, value, categorieParDefaut(value));
       formulaire.querySelector('#pastilles').replaceWith(grille);
+      resume.hidden = true;
       cascade(grille.querySelectorAll('.grille-cat__case'), 18); // les catégories de la nouvelle famille arrivent une à une
+      replier(false); // famille avec un compte par défaut (épargne) : directement repliée
       formulaire.querySelector('#sous-pastilles').replaceWith(creerSousPastilles(categories, null, '', value));
       formulaire.querySelector('#pastilles').previousElementSibling.textContent = value === 'epargne' ? 'Compte' : 'Catégorie';
       selecteurSens.hidden = value !== 'epargne';
@@ -319,6 +379,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
       formulaire.querySelector('#sous-pastilles').replaceWith(sousPastilles);
       cascade(sousPastilles.querySelector('.puces').children, 40, -16);
     }
+    if (name === 'categorie') setTimeout(replier, 280); // on voit le choix rebondir, puis la grille se replie
     if (name === 'sousCategorie') rebondir(evenement.target.nextElementSibling, 1.1);
     majFrais(); // après le remplacement éventuel des pastilles
     if (name === 'type' || name === 'categorie') majCouleurValider();
