@@ -27,6 +27,12 @@ function libelleBouton(modification, type) {
   return modification ? 'Enregistrer' : LIBELLES_AJOUT[type];
 }
 
+// Titre de la feuille, au centre de l'en-tête (comme « Nouvelle dépense » dans la maquette)
+const TITRES_AJOUT = { depense: 'Nouvelle dépense', revenu: 'Nouveau revenu', epargne: 'Mettre de côté', retrait: 'Retirer de l’épargne' };
+function titreFeuille(modification, type) {
+  return modification ? 'Modifier' : TITRES_AJOUT[type];
+}
+
 // Crée un sélecteur en segment (boutons radio stylés) ; options = [[valeur, libellé], ...]
 function creerSelecteurType(valeurInitiale, { nom = 'type', options = FAMILLES, libelle = 'Type de transaction' } = {}) {
   const option = ([valeur, texte]) => [
@@ -75,76 +81,69 @@ function categorieParDefaut(famille) {
   return famille === 'epargne' ? ID_COMPTE_EPARGNE : null;
 }
 
-// Crée la rangée de pastilles de catégories pour une famille (« depense », « revenu », « epargne ») :
-// emoji + nom, sur une ligne qui défile sur le côté
+// Crée la grille des catégories d'une famille (« depense », « revenu », « epargne ») :
+// 5 colonnes, chaque case = l'icône sur un petit carré + le nom ; la case choisie est cerclée de rose
 function creerPastilles(categories, famille, categorieChoisie) {
-  const pastilles = categories
+  const cases = categories
     .filter((c) => c.type === famille)
-    .map((c) => creer('div', { class: 'pastille', style: `--couleur: ${couleurCategorie(c)}` },
+    .map((c) => creer('div', { class: 'grille-cat__case', style: `--c: ${couleurCategorie(c)}` },
       creer('input', { type: 'radio', name: 'categorie', id: `cat-${c.id}`, value: c.id, checked: c.id === categorieChoisie }),
       creer('label', { for: `cat-${c.id}` },
-        creer('span', { class: 'pastille__emoji', 'aria-hidden': 'true' }, iconeCategorie(c, 24)),
-        c.nom),
+        creer('span', { class: 'grille-cat__icone', 'aria-hidden': 'true' }, iconeCategorie(c, 34)),
+        creer('span', { class: 'grille-cat__nom' }, c.nom)),
     ));
-  return creer('fieldset', { class: 'pastilles', id: 'pastilles' },
+  return creer('fieldset', { class: 'grille-cat', id: 'pastilles' },
     creer('legend', { class: 'visuellement-cache' }, famille === 'epargne' ? 'Compte d’épargne' : 'Catégorie'),
-    pastilles);
+    cases);
 }
 
-// Rangée des sous-catégories de la catégorie choisie (Foot, Salle…), sous les catégories.
-// Facultative : « Aucune » (cochée par défaut) garde la dépense dans la catégorie seule.
-// Vide (et cachée) si la catégorie n'a pas de sous-catégorie.
-function creerSousPastilles(categories, categorieId, sousChoisie) {
+// Rangée des sous-catégories de la catégorie choisie (Foot, Salle…), sous la grille.
+// Facultative : « Aucune » (choisie par défaut) garde la dépense dans la catégorie seule.
+function creerSousPastilles(categories, categorieId, sousChoisie, famille = 'depense') {
   const categorie = categories.find((c) => c.id === categorieId);
   const sous = categorie?.type === 'depense' ? categorie.sous ?? [] : [];
   const choisie = sous.some((s) => s.id === sousChoisie) ? sousChoisie : '';
-  const option = (id, nom, icone) => creer('div', { class: 'pastille pastille--sous', style: `--couleur: ${couleurCategorie(categorie)}` },
-    creer('input', { type: 'radio', name: 'sousCategorie', id: `sous-${id || 'aucune'}`, value: id, checked: id === choisie }),
-    creer('label', { for: `sous-${id || 'aucune'}` },
-      icone && creer('span', { class: 'pastille__emoji', 'aria-hidden': 'true' }, icone),
-      nom));
-  return creer('fieldset', { class: 'pastilles pastilles--sous', id: 'sous-pastilles', hidden: sous.length === 0 },
-    creer('legend', { class: 'visuellement-cache' }, 'Sous-catégorie (facultatif)'),
-    sous.length > 0 && option('', 'Aucune', null),
-    sous.map((s) => option(s.id, s.nom, iconeCategorie(s, 20))));
+  let contenu;
+  if (!categorie) contenu = creer('p', { class: 'sous-vide' }, 'Choisis d’abord une catégorie.');
+  else if (sous.length === 0) contenu = creer('p', { class: 'sous-vide' }, `${categorie.nom} n’a pas de sous-catégorie.`);
+  else {
+    const option = (id, nom, icone) => creer('span', { class: 'puce-radio' },
+      creer('input', { type: 'radio', name: 'sousCategorie', id: `sous-${id || 'aucune'}`, value: id, checked: id === choisie }),
+      creer('label', { class: 'puce', for: `sous-${id || 'aucune'}` }, icone, nom));
+    contenu = [option('', 'Aucune', null), ...sous.map((s) => option(s.id, s.nom, iconeCategorie(s, 22)))];
+  }
+  return creer('div', { class: 'zone-sous', id: 'sous-pastilles', hidden: famille !== 'depense' },
+    creer('p', { class: 'feuille__etiquette' }, 'Sous-catégorie ', creer('span', {}, '· facultatif')),
+    creer('fieldset', { class: 'puces puces--sous', style: `--c: ${categorie ? couleurCategorie(categorie) : 'var(--rose)'}` },
+      creer('legend', { class: 'visuellement-cache' }, 'Sous-catégorie (facultatif)'),
+      contenu));
 }
 
-// Date, note et « Chaque mois » : trois petites pastilles sur une ligne
+// Note, date, « Chaque mois » et « Payé avec l'épargne » : des lignes dans une carte, comme dans les Réglages d'iOS
 function creerOptions(date, note, cochee, payeEpargne, estDepense) {
-  // Date : le vrai champ date est invisible, posé sur la pastille ; le toucher ouvre le calendrier du téléphone
-  const texteDate = creer('span', {}, libelleJour(date));
-  const champDate = creer('input', { class: 'puce__date', type: 'date', id: 'champ-date', name: 'date', value: date, required: true, 'aria-label': 'Date' });
+  // Date : le vrai champ date est invisible, posé sur la ligne ; le toucher ouvre le calendrier du téléphone
+  const texteDate = creer('span', { class: 'rang__valeur' }, libelleJour(date));
+  const champDate = creer('input', { class: 'rang__date', type: 'date', id: 'champ-date', name: 'date', value: date, required: true, 'aria-label': 'Date' });
   champDate.addEventListener('change', () => {
     if (estDateValide(champDate.value)) texteDate.textContent = libelleJour(champDate.value);
   });
   champDate.addEventListener('click', () => champDate.showPicker?.()); // ordinateur : ouvre aussi le calendrier
-  // Note : le champ n'apparaît que si on en a besoin (ou s'il y a déjà une note)
-  const champNote = creer('input', {
-    class: 'options__note', id: 'champ-note', name: 'note', value: note, maxlength: 80,
-    autocomplete: 'off', placeholder: 'Ajouter une note…', 'aria-label': 'Note', hidden: !note,
-  });
-  const boutonNote = creer('button', {
-    type: 'button',
-    class: 'puce',
-    hidden: Boolean(note),
-    onclick: () => {
-      boutonNote.hidden = true;
-      champNote.hidden = false;
-      champNote.focus();
-    },
-  }, 'Note');
-  return creer('div', { class: 'options' },
-    creer('div', { class: 'options__puces' },
-      creer('label', { class: 'puce' }, texteDate, champDate),
-      boutonNote,
-      creer('label', { class: 'puce puce--case', title: 'Ajoutée automatiquement chaque mois, à la même date' },
-        creer('input', { type: 'checkbox', name: 'chaqueMois', checked: cochee }),
-        'Chaque mois'),
-      // Dépense seulement : l'argent sort du compte Épargne au lieu du budget du mois
-      creer('label', { class: 'puce puce--case options__epargne', hidden: !estDepense },
-        creer('input', { type: 'checkbox', name: 'payeEpargne', checked: payeEpargne }),
-        'Payé avec l’épargne')),
-    champNote);
+  // Case à cocher dessinée en interrupteur iOS
+  const interrupteur = (nom, coche, texte, sous, classe = '') => creer('label', { class: `rang rang--simple ${classe}` },
+    creer('span', { class: 'rang__corps' },
+      creer('span', { class: 'rang__textes' }, creer('span', { class: 'rang__nom' }, texte), sous && creer('span', { class: 'rang__sous' }, sous)),
+      creer('input', { type: 'checkbox', class: 'interrupteur-case', name: nom, checked: coche })));
+  return creer('div', { class: 'groupe groupe--feuille options' },
+    creer('label', { class: 'rang rang--simple' },
+      creer('span', { class: 'rang__corps' },
+        creer('span', { class: 'rang__nom' }, 'Note'),
+        creer('input', { class: 'rang__champ', id: 'champ-note', name: 'note', value: note, maxlength: 80, autocomplete: 'off', placeholder: 'Facultatif' }))),
+    creer('label', { class: 'rang rang--simple rang--date' },
+      creer('span', { class: 'rang__corps' }, creer('span', { class: 'rang__nom' }, 'Date'), texteDate, champDate)),
+    interrupteur('chaqueMois', cochee, 'Chaque mois', 'Ajoutée automatiquement, à la même date'),
+    // Dépense seulement : l'argent sort du compte Épargne au lieu du budget du mois
+    creer('div', { class: 'options__epargne', hidden: !estDepense },
+      interrupteur('payeEpargne', payeEpargne, 'Payé avec l’épargne', 'Ne compte pas dans le budget du mois')));
 }
 
 // Pavé numérique intégré : remplace le clavier du téléphone pour le montant, qui ne cache donc plus rien
@@ -240,22 +239,30 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   saisie.readOnly = true;
   saisie.setAttribute('inputmode', 'none');
   const selecteurType = creerSelecteurType(famille);
-  selecteurType.classList.add('segment--onglets');
+  selecteurType.classList.add('segment--feuille');
+  // Le signe devant le montant : « − » pour une dépense ou un versement, « + » pour un revenu ou un retrait
+  const signe = creer('span', { class: 'saisie__signe', 'aria-hidden': 'true' });
+  champMontant.querySelector('.montant-saisie').prepend(signe);
+  const majSigne = () => { signe.textContent = ['revenu', 'retrait'].includes(typeSaisi(formulaire)) ? '+' : '−'; };
+  // Le bouton du bas reste pour le clavier et les lecteurs d'écran ; à l'écran, on valide avec le ✓ rose de l'en-tête
+  boutonValider.classList.add('visuellement-cache');
   const formulaire = creer('form', { class: 'formulaire formulaire--transaction', novalidate: true },
     selecteurType,
     champMontant,
     creer('p', { class: 'info-frais', 'aria-live': 'polite', hidden: true }),
     selecteurSens,
+    creer('p', { class: 'feuille__etiquette' }, famille === 'epargne' ? 'Compte' : 'Catégorie'),
     creerPastilles(categories, famille, initial.categorieId ?? categorieParDefaut(famille)),
-    creerSousPastilles(categories, initial.categorieId, initial.sousCategorieId ?? ''),
-    creerOptions(initial.date, initial.note, estRecurrente, Boolean(initial.payeAvec), famille === 'depense'),
+    creerSousPastilles(categories, initial.categorieId, initial.sousCategorieId ?? '', famille),
     creer('p', { class: 'erreur', role: 'alert', hidden: true }),
     creerPave(saisie),
+    creerOptions(initial.date, initial.note, estRecurrente, Boolean(initial.payeAvec), famille === 'depense'),
     creer('div', { class: 'feuille__actions' },
       boutonValider,
       modification && creer('button', { type: 'button', class: 'bouton bouton--contour-danger bouton--plein', 'data-action': 'supprimer' }, 'Supprimer'),
     ),
   );
+  majSigne();
 
   // Frais de versement PEA : calcul affiché en direct (« Frais 1 % : 1,00 € · Total débité : 101,00 € »)
   const infoFrais = formulaire.querySelector('.info-frais');
@@ -278,17 +285,21 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     const { name, value } = evenement.target;
     if (name === 'type') {
       formulaire.querySelector('#pastilles').replaceWith(creerPastilles(categories, value, categorieParDefaut(value)));
-      formulaire.querySelector('#sous-pastilles').replaceWith(creerSousPastilles(categories, null, ''));
+      formulaire.querySelector('#sous-pastilles').replaceWith(creerSousPastilles(categories, null, '', value));
+      formulaire.querySelector('#pastilles').previousElementSibling.textContent = value === 'epargne' ? 'Compte' : 'Catégorie';
       selecteurSens.hidden = value !== 'epargne';
       formulaire.querySelector('.options__epargne').hidden = value !== 'depense';
     }
-    if (name === 'type' || name === 'sens') boutonValider.textContent = libelleBouton(modification, typeSaisi(formulaire));
+    if (name === 'type' || name === 'sens') {
+      boutonValider.textContent = libelleBouton(modification, typeSaisi(formulaire));
+      document.getElementById('feuille-titre').textContent = titreFeuille(modification, typeSaisi(formulaire));
+      majSigne();
+    }
     if (name === 'categorie') {
-      centrerCategorie(formulaire, true);
       // Nouvelle catégorie : ses propres sous-catégories apparaissent (en glissant depuis le haut)
-      const sousPastilles = creerSousPastilles(categories, value, '');
+      const sousPastilles = creerSousPastilles(categories, value, '', typeDeCategorie(typeSaisi(formulaire)));
       formulaire.querySelector('#sous-pastilles').replaceWith(sousPastilles);
-      if (!sousPastilles.hidden) sousPastilles.classList.add('pastilles--apparait');
+      sousPastilles.querySelector('.puces').classList.add('pastilles--apparait');
     }
     majFrais(); // après le remplacement éventuel des pastilles
   });
@@ -316,20 +327,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   formulaire.querySelector('[data-action="supprimer"]')?.addEventListener('click', () => surSupprimer());
 
   // Le titre reste lu par les lecteurs d'écran ; à l'écran, les onglets Dépense / Revenu / Épargne en tiennent lieu
-  ouvrirFeuille(modification ? 'Modifier la transaction' : 'Nouvelle transaction', formulaire, { classe: 'feuille--transaction' });
-  centrerCategorie(formulaire, false);
-}
-
-// Fait défiler la rangée de catégories (et elle seule) pour montrer celle qui est choisie
-function centrerCategorie(formulaire, doux) {
-  const pastille = formulaire.querySelector('input[name="categorie"]:checked')?.parentElement;
-  if (!pastille) return;
-  const rangee = pastille.parentElement;
-  // La rangée est positionnée (CSS) : offsetLeft d'une pastille se mesure donc depuis son bord gauche
-  rangee.scrollTo({
-    left: pastille.offsetLeft - (rangee.clientWidth - pastille.offsetWidth) / 2,
-    behavior: doux ? 'smooth' : 'auto',
-  });
+  ouvrirFeuille(titreFeuille(modification, initial.type), formulaire, { classe: 'feuille--transaction', valider: true });
 }
 
 /**
@@ -676,59 +674,4 @@ export function ouvrirFormulaireParametresPea({ pea, investiDepart, surValider, 
   });
   formulaire.querySelector('[data-action="supprimer"]')?.addEventListener('click', () => surSupprimer());
   ouvrirFeuille(pea ? 'Paramètres du PEA' : 'Suivre mon PEA', formulaire);
-}
-
-/**
- * Ouvre la feuille « Sous-catégories » d'une catégorie de dépense : la liste (chacune supprimable)
- * et un champ pour en ajouter une. La feuille reste ouverte : on peut en ajouter plusieurs à la suite.
- * - categorie : la catégorie (avec sa liste « sous »)
- * - surAjouter(nom) : fonction async ; renvoie la liste à jour (ou false en cas d'échec)
- * - surSupprimer(sous) : fonction async ; renvoie la liste à jour (ou false si annulé / échec)
- */
-export function ouvrirFormulaireSousCategories({ categorie, surAjouter, surSupprimer }) {
-  const liste = creer('ul', { class: 'liste sous-liste' });
-  const afficherListe = (sous) => {
-    liste.replaceChildren(...(sous.length === 0
-      ? [creer('li', { class: 'aide aide--carte' }, 'Aucune sous-catégorie : les dépenses restent dans la catégorie.')]
-      : sous.map((s) => creer('li', { class: 'ligne-reglage' },
-        creer('span', { class: 'badge', style: `--couleur: ${couleurCategorie(categorie)}`, 'aria-hidden': 'true' }, iconeCategorie(s, 30)),
-        creer('span', { class: 'ligne-transaction__texte' }, creer('span', { class: 'ligne-transaction__nom' }, s.nom)),
-        creer('button', {
-          type: 'button', class: 'bouton-icone bouton-icone--danger', 'aria-label': `Supprimer la sous-catégorie ${s.nom}`,
-          onclick: async () => {
-            const nouvelle = await surSupprimer(s);
-            if (nouvelle) afficherListe(nouvelle);
-          },
-        }, '✕')))));
-  };
-  afficherListe(categorie.sous ?? []);
-
-  const champ = creer('input', { class: 'champ__input', id: 'champ-sous', name: 'nom', maxlength: 24, autocomplete: 'off', placeholder: 'Ex. : Salle de sport' });
-  const erreur = creer('p', { class: 'erreur', role: 'alert', hidden: true });
-  const formulaire = creer('form', { class: 'formulaire', novalidate: true },
-    creer('p', { class: 'aide' }, 'Facultatives : en saisissant une dépense, tu pourras préciser la sous-catégorie. Le plafond reste celui de la catégorie.'),
-    creer('div', { class: 'carte carte--liste' }, liste),
-    creer('div', { class: 'champ' },
-      creer('label', { class: 'champ__label', for: 'champ-sous' }, 'Nouvelle sous-catégorie'),
-      champ),
-    erreur,
-    creer('div', { class: 'feuille__actions' }, creer('button', { type: 'submit', class: 'bouton bouton--plein' }, 'Ajouter')));
-  champ.addEventListener('input', () => { erreur.hidden = true; });
-  formulaire.addEventListener('submit', async (evenement) => {
-    evenement.preventDefault();
-    const nom = champ.value.trim();
-    const existe = (categorie.sous ?? []).some((s) => s.nom.toLocaleLowerCase('fr') === nom.toLocaleLowerCase('fr'));
-    if (!nom || existe) {
-      erreur.textContent = nom ? 'Cette sous-catégorie existe déjà.' : 'Donne un nom à la sous-catégorie.';
-      erreur.hidden = false;
-      champ.focus();
-      return;
-    }
-    const nouvelle = await surAjouter(nom);
-    if (!nouvelle) return;
-    categorie.sous = nouvelle;
-    afficherListe(nouvelle);
-    champ.value = '';
-  });
-  ouvrirFeuille(`Sous-catégories · ${categorie.nom}`, formulaire);
 }

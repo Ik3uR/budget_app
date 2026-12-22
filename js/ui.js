@@ -135,8 +135,10 @@ const feuille = document.getElementById('feuille');
 
 // Ouvre la feuille avec un titre et un contenu ; renvoie le corps de la feuille.
 // classe (facultatif) : variante d'affichage de la feuille, retirée à la fermeture
-export function ouvrirFeuille(titre, contenu, { classe = null } = {}) {
+// valider (facultatif) : affiche le bouton rond ✓ en haut à droite, qui envoie le formulaire de la feuille
+export function ouvrirFeuille(titre, contenu, { classe = null, valider = false } = {}) {
   document.getElementById('feuille-titre').textContent = titre;
+  document.getElementById('feuille-valider').hidden = !valider;
   feuille.className = classe ? `feuille ${classe}` : 'feuille';
   const corps = document.getElementById('feuille-corps');
   remplir(corps, contenu);
@@ -155,6 +157,11 @@ export function fermerFeuille() {
   if (feuille.open) feuille.close();
 }
 
+// Le ✓ de l'en-tête envoie le formulaire de la feuille (comme son bouton principal)
+document.getElementById('feuille-valider').addEventListener('click', () => {
+  document.getElementById('feuille-corps').querySelector('form')?.requestSubmit();
+});
+
 // Fermeture au clic sur le bouton ✕ ou sur le fond assombri (le clic arrive alors sur <dialog> lui-même)
 feuille.addEventListener('click', (evenement) => {
   if (evenement.target === feuille || evenement.target.closest('[data-fermer]')) fermerFeuille();
@@ -171,6 +178,7 @@ feuille.addEventListener('close', () => {
 // Pointer Events : un seul code pour le doigt, la souris et le stylet.
 function brancherGlissementFeuille() {
   const zones = feuille.querySelectorAll('.feuille__poignee, .feuille__entete');
+  // (les boutons ✕ et ✓ de l'en-tête gardent leur clic normal : voir « debut »)
   let depart = null; // position verticale du doigt au début du geste
   let decalage = 0;
 

@@ -43,7 +43,7 @@ export function animerRessort(element, de, a, versStyle, options) {
 /* ===================== Appui : ce qu'on touche s'enfonce ===================== */
 
 // Éléments qui réagissent au toucher
-const TOUCHABLES = 'button, .carte--cliquable, .ligne-transaction, .ligne-budget';
+const TOUCHABLES = 'button, .vitrine, label.recherche';
 let enfonce = null;
 
 function relacher() {
@@ -197,4 +197,65 @@ export function brancherGlisserMois(changer) {
   };
   document.addEventListener('pointerup', fin);
   document.addEventListener('pointercancel', fin);
+}
+
+/* ===================== Curseurs des puces et des sélecteurs ===================== */
+
+// Place le « curseur » (la pastille noire) derrière la puce choisie de chaque rangée, et le curseur blanc
+// derrière l'option choisie des sélecteurs. anime : le curseur glisse depuis sa place précédente (ressort).
+// La rangée défile pour montrer la puce choisie.
+const dernierCurseur = new Map(); // dernière position de chaque rangée (par classe), pour glisser de là
+export function placerCurseurs(conteneur, anime = true) {
+  for (const rangee of conteneur.querySelectorAll('.puces--curseur, .segmente--curseur')) {
+    const curseur = rangee.querySelector('.puces__curseur, .segmente__curseur');
+    const choisie = rangee.querySelector('[aria-pressed="true"], [aria-checked="true"]');
+    if (!curseur) continue;
+    if (!choisie) { curseur.style.opacity = '0'; continue; }
+    const cible = { x: choisie.offsetLeft, y: choisie.offsetTop, l: choisie.offsetWidth, h: choisie.offsetHeight };
+    Object.assign(curseur.style, { opacity: '1', left: '0', top: `${cible.y}px`, width: `${cible.l}px`, height: `${cible.h}px`, transform: `translateX(${cible.x}px)` });
+    const cle = `${conteneur.id}|${rangee.className}`;
+    const avant = dernierCurseur.get(cle);
+    dernierCurseur.set(cle, cible);
+    if (anime && avant && avant.x !== cible.x) {
+      animerRessort(curseur, avant.x, cible.x, (x) => ({ transform: `translateX(${x}px)` }), { raideur: 260, amorti: 24 });
+    }
+    // La puce choisie au centre de la rangée (sans bouger la page)
+    if (rangee.classList.contains('puces')) {
+      rangee.scrollTo({ left: cible.x - (rangee.clientWidth - cible.l) / 2, behavior: anime && avant ? 'smooth' : 'auto' });
+    }
+  }
+}
+
+/* ===================== Barres qui se remplissent ===================== */
+
+// Les jauges et barres (data-largeur = 0 à 100) partent de 0 et se remplissent, l'une après l'autre
+export function animerBarres(conteneur) {
+  const barres = [...conteneur.querySelectorAll('[data-largeur]')];
+  if (mouvementReduit.matches) {
+    for (const i of barres) i.style.width = `${i.dataset.largeur}%`;
+    return;
+  }
+  barres.forEach((i, n) => {
+    i.style.transition = 'none';
+    i.style.width = '0';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      i.style.transition = `width 0.9s cubic-bezier(0.22, 1, 0.36, 1) ${0.15 + Math.min(n, 10) * 0.06}s`;
+      i.style.width = `${i.dataset.largeur}%`;
+    }));
+  });
+}
+
+// À l'ouverture d'une feuille de détail : les barres se remplissent et la grande icône rebondit
+export function animerFeuille(corps) {
+  animerBarres(corps);
+  const icone = corps.querySelector('.apercu__icone');
+  if (icone && !mouvementReduit.matches) {
+    icone.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15) rotate(-5deg)', offset: 0.35 }, { transform: 'scale(0.94)', offset: 0.7 }, { transform: 'scale(1)' }],
+      { duration: 480, delay: 200, easing: 'ease-out' });
+  }
+  // Une jauge dépassée tremble une fois remplie
+  const depasse = corps.querySelector('.jauge-m--depasse');
+  if (depasse && !mouvementReduit.matches) {
+    setTimeout(() => depasse.animate([0, -5, 4.5, -3.5, 2.2, -1, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }), 1200);
+  }
 }

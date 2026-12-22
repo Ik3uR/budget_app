@@ -1,23 +1,23 @@
-// Rendu des 5 écrans (Accueil, Historique, Épargne, Budgets, Réglages).
+// Rendu des 5 écrans (Accueil, Historique, Épargne, Budgets, Réglages) et des feuilles de détail.
 // Chaque fonction « rendreXxx » reçoit le conteneur de l'écran et un contexte :
-//   { donnees, mois, filtre, actions }
+//   { donnees, mois, moisCourant, filtre, recherche, preferences, actions }
 // Elle redessine entièrement l'écran à partir des données (aucun état caché dans le DOM).
 // Les clics sont transmis à app.js via les fonctions de « actions ».
 
-import { creer, remplir, etatVide, badgeCategorie, iconeCategorie, couleurCategorie, icone, rendreGlissable } from './ui.js';
+import { creer, remplir, etatVide, couleurCategorie, icone, rendreGlissable } from './ui.js';
 import { THEMES } from './preferences.js';
 import { formaterMontant, formaterMontantCourt, formaterMontantSigne } from './money.js';
-import { nomDuMoisSeul, nomDuMois, libelleJour, aujourdhui, decalerMois, dateLongue, dateCourte, ecartJours } from './dates.js';
+import { nomDuMoisSeul, nomDuMois, aujourdhui, decalerMois, dateLongue, dateCourte, ecartJours } from './dates.js';
 import { resumerPea, serieEvolution, rappelNecessaire, avantageFiscal, trierReleves, totalFrais, TAUX_FRAIS_DEFAUT } from './pea.js';
-import { finPeriode, bornesDebut } from './periodes.js';
+import { finPeriode, debutPeriode, estPeriodeDecalee, bornesDebut } from './periodes.js';
 import {
-  transactionsDuMois, calculerTotaux, calculerSoldeCumule, calculerTotalParCategorie,
+  transactionsDuMois, calculerTotaux, calculerSoldeCumule, calculerTotalParCategorie, trierParDateDecroissante,
   calculerEtatBudget, pourcentage, grouperParJour, categoriesUtilisees, compterUtilisations,
   calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE, estPayeeParEpargne, calculerUtilise, rechercherDansNotes,
 } from './calculs.js';
-import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreObjectif, creerGraphiqueEvolution } from './charts.js';
+import { creerGraphiqueEvolution } from './charts.js';
 import { TEINTES, illustrationCartes, illustrationCadran, illustrationBocal, illustrationCourbe } from './illustrations.js';
-import { versElement } from './icones.js';
+import { versElement, iconeDeCategorie } from './icones.js';
 import { trouverSousCategorie, totauxParSousCategorie } from './souscategories.js';
 
 /* ===================== Outils communs ===================== */
@@ -31,201 +31,283 @@ function indexerCategories(categories) {
   return (id) => index.get(id) ?? CATEGORIE_INCONNUE;
 }
 
-// Bloc « libellé + montant » pour une jauge de budget, ex. « 180 € / 250 € »
-function enTeteJauge(titre, etat, icone = null) {
-  return creer('div', { class: 'jauge__entete' },
-    creer('span', { class: 'jauge__titre' }, icone, icone && ' ', titre),
-    creer('span', { class: 'jauge__montants montant' },
-      creer('strong', {}, formaterMontantCourt(etat.depense)), ` / ${formaterMontantCourt(etat.plafond)}`),
-  );
-}
+/* ===================== Briques de la maquette ===================== */
+// Les écrans reprennent la maquette finale : grand titre, puces des mois, cartes « produit » illustrées,
+// listes groupées dans des cartes (comme les Réglages d'iOS), cartes d'information, tuiles.
 
-// Ligne sous une jauge : pourcentage + niveau (symbole et texte) + reste ou dépassement
-function piedJauge(etat) {
-  const niveau = infosNiveau(etat.niveau);
-  let reste = `Reste ${formaterMontantCourt(etat.reste)}`;
-  if (etat.reste === 0) reste = 'Plafond atteint';
-  if (etat.reste < 0) reste = `Dépassé de ${formaterMontantCourt(-etat.reste)}`;
-  return creer('div', { class: `jauge__pied jauge__pied--${etat.niveau}` },
-    creer('span', {},
-      creer('span', { class: 'jauge__symbole', 'aria-hidden': 'true' }, niveau.symbole),
-      ` ${etat.pourcentage} %`, creer('span', { class: 'visuellement-cache' }, ` — ${niveau.libelle}`)),
-    creer('span', { class: 'montant' }, reste),
-  );
-}
-
-// Jauge complète (titre, montants, barre colorée, pied) ; icone : élément facultatif devant le titre
-export function creerBlocJauge(titre, etat, icone = null) {
-  return creer('div', { class: 'jauge' },
-    enTeteJauge(titre, etat, icone),
-    creerJauge(etat, `${titre} : ${formaterMontant(etat.depense)} sur ${formaterMontant(etat.plafond)}, ${etat.pourcentage} %`),
-    piedJauge(etat),
-  );
-}
-
-/* ===================== Grandes cartes illustrées ===================== */
-
-// Style d'une carte qui porte une touche de couleur (teinte du logo : rose, bleu, or, violet…)
-function touche(teinte) {
-  return `--touche: ${TEINTES[teinte][2]}`;
-}
-
-// L'illustration en haut d'une grande carte, posée sur un halo de la couleur de la carte.
-// code : le SVG produit par illustrations.js (aucun texte saisi par l'utilisateur dedans)
-function imageCarte(code) {
-  return creer('div', { class: 'carte__image', 'aria-hidden': 'true' }, versElement(identifiantsUniques(code)));
-}
-
-// Les dessins nomment leurs dégradés (id="j-boitier"…). Les écrans cachés restent dans la page : si deux dessins
-// portent le même id, le navigateur peut prendre celui de l'écran caché, qui ne s'affiche pas → l'objet
-// apparaît sans couleur. On ajoute donc un numéro unique à chaque id (et à ses usages « url(#…) »).
-let numeroDessin = 0;
-function identifiantsUniques(code) {
-  const suffixe = `-d${numeroDessin++}`;
-  return code.replace(/id="([^"]+)"/g, `id="$1${suffixe}"`).replace(/url\(#([^)]+)\)/g, `url(#$1${suffixe})`);
-}
-
-// Carte « produit » : illustration, surtitre en couleur, titre, texte, et un bouton pilule en bas
-function carteProduit({ teinte, illustration, surtitre, titre, texte, bouton }) {
-  return creer('div', { class: 'carte carte--illustree produit', style: touche(teinte) },
-    imageCarte(illustration),
-    creer('div', { class: 'produit__corps' },
-      creer('p', { class: 'produit__surtitre' }, surtitre),
-      creer('p', { class: 'produit__titre montant' }, titre),
-      texte && creer('p', { class: 'produit__texte' }, texte)),
-    bouton && creer('div', { class: 'produit__pied' }, bouton));
-}
-
-// Bouton pilule (teinté par la couleur de la carte)
-function pilule(texte, onclick, secondaire = false) {
-  return creer('button', { type: 'button', class: `pilule${secondaire ? ' pilule--secondaire' : ''}`, onclick }, texte);
-}
-
-// Carte du budget global, avec le cadran à aiguille : « 597,31 € restants »
-function carteCadran(etat, surtitre, cle, actions) {
-  const reste = etat.plafond - etat.depense;
-  return carteProduit({
-    teinte: 'bleu',
-    illustration: illustrationCadran('bleu', etat.pourcentage).replace('<svg ', `<svg data-cle="${cle}" `),
-    surtitre,
-    titre: reste >= 0 ? `${formaterMontant(reste)} restants` : `Dépassé de ${formaterMontant(-reste)}`,
-    texte: `${formaterMontant(etat.depense)} dépensés sur ${formaterMontantCourt(etat.plafond)}`,
-    bouton: pilule('Modifier', () => actions.modifierBudget(null)),
-  });
-}
-
-/* ===================== Accueil ===================== */
-
-// Icônes « œil » ouvert / barré (mode discret)
-const OEIL = ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'];
-const OEIL_BARRE = ['M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2', 'M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6', 'M9.9 9.9a3 3 0 0 0 4.2 4.2', 'M3 3l18 18'];
-
-// Bouton « œil » : masque ou affiche tous les montants de l'app
-function boutonDiscret(discret, actions) {
-  return creer('button', {
-    type: 'button',
-    class: 'heros__oeil',
-    'aria-pressed': discret ? 'true' : 'false',
-    'aria-label': discret ? 'Afficher les montants' : 'Masquer les montants',
-    onclick: actions.basculerDiscret,
-  }, icone(...(discret ? OEIL_BARRE : OEIL)));
-}
-
-// Carte principale : le solde du compte en très grand, le solde du mois en pastille juste dessous
-function carteSolde(totaux, mois, cumul, discret, actions) {
-  const positif = totaux.solde >= 0;
-  const totalHeros = (libelle, montant, symbole) => creer('div', { class: 'heros__total' },
-    creer('span', { class: 'heros__total-label' }, creer('span', { 'aria-hidden': 'true' }, symbole), ` ${libelle}`),
-    creer('span', { class: 'heros__total-montant montant' }, formaterMontantCourtArrondi(montant)));
-  // Chiffre principal : ce qu'il y a sur le compte (solde cumulé jusqu'à la fin du mois affiché)
-  return creer('div', { class: 'carte carte-solde heros vitrine carte--illustree', style: touche('rose') },
-    imageCarte(illustrationCartes('rose')),
-    creer('div', { class: 'heros__entete' },
-      creer('p', { class: 'carte-solde__label' }, 'Solde du compte'),
-      boutonDiscret(discret, actions)),
-    creer('p', { class: `carte-solde__montant montant ${cumul < 0 ? 'carte-solde__montant--negatif' : ''}`, 'data-valeur': String(cumul) },
-      montantAvecCentimes(formaterMontant(cumul))),
-    creer('div', { class: 'heros__mois' },
-      creer('span', { class: `heros__puce ${positif ? '' : 'heros__puce--negatif'}` },
-        `${majuscule(nomDuMoisSeul(mois))} : ${(positif && totaux.solde > 0 ? '+' : '')}${formaterMontant(totaux.solde)}`)),
-    creer('div', { class: 'heros__totaux' },
-      totalHeros('Revenus', totaux.revenus, '↑'),
-      totalHeros('Dépenses', totaux.depenses, '↓'),
-      totalHeros('Épargne', totaux.epargne + totaux.frais, '⇢')), // frais de versement compris
-  );
-}
+// Icônes au trait (petites icônes d'interface)
+const TRAITS = {
+  chevron: ['M9 5l7 7-7 7'],
+  loupe: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-3.5-3.5'],
+  plus: ['M12 5v14M5 12h14'],
+  corbeille: ['M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6'],
+  alerte: ['M12 3l9.5 16.5h-19z', 'M12 10v4M12 17h.01'],
+  calendrier: ['M6.5 5h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z', 'M3.5 10h17M8 3v4M16 3v4'],
+  bouclier: ['M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z', 'M9 12l2 2 4-4'],
+  cible: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z', 'M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z'],
+  reglages: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M4 12h2M18 12h2M12 4v2M12 18v2'],
+  cadenas: ['M7.5 11h9a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-5A2.5 2.5 0 0 1 7.5 11z', 'M8 11V8a4 4 0 0 1 8 0v3'],
+  repeter: ['M17 2l4 4-4 4', 'M3 11V9a3 3 0 0 1 3-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 0 1-3 3H3'],
+  telecharger: ['M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14'],
+  importer: ['M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19h14'],
+  tableau: ['M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M4 10h16M4 14.5h16M10 5v14'],
+};
+const trait = (nom) => icone(...TRAITS[nom]);
 
 // « novembre » → « Novembre »
 function majuscule(texte) {
   return texte.replace(/^./, (l) => l.toUpperCase());
 }
 
-// « 1 234,56 € » → « 1 234 » en grand et « ,56 € » en plus petit (renvoie une liste d'éléments)
+// Nom d'un mois pour les puces et le grand titre : « Décembre » (l'année seulement si ce n'est pas l'année en cours)
+export function nomMoisPuce(mois, moisCourant) {
+  const nom = majuscule(nomDuMoisSeul(mois));
+  return mois.slice(0, 4) === moisCourant.slice(0, 4) ? nom : `${nom} ${mois.slice(0, 4)}`;
+}
+
+// Les mois proposés en puces : du premier mois avec une transaction (au plus 11 mois avant) jusqu'au mois prochain,
+// en gardant toujours le mois affiché
+function moisProposes(donnees, mois, moisCourant) {
+  let premier = decalerMois(moisCourant, -2);
+  for (const t of donnees.transactions) if (t.date.slice(0, 7) < premier) premier = t.date.slice(0, 7);
+  if (premier < decalerMois(moisCourant, -11)) premier = decalerMois(moisCourant, -11);
+  if (mois < premier) premier = mois;
+  const dernier = mois > decalerMois(moisCourant, 1) ? mois : decalerMois(moisCourant, 1);
+  const liste = [];
+  for (let m = premier; m <= dernier; m = decalerMois(m, 1)) liste.push(m);
+  return liste;
+}
+
+// Rangée de puces qui défile ; un « curseur » noir glisse derrière la puce choisie (placé par animations.js)
+function rangeePuces(classe, libelle, puces) {
+  return creer('div', { class: `puces puces--curseur ${classe}`, role: 'group', 'aria-label': libelle },
+    creer('span', { class: 'puces__curseur', 'aria-hidden': 'true' }),
+    puces);
+}
+
+// Puces des mois (Accueil, Historique, Budgets) ; si le mois commence un autre jour que le 1er, ses dates en dessous
+function pucesMois(donnees, mois, moisCourant, actions) {
+  return [
+    rangeePuces('puces--mois', 'Choisir le mois', moisProposes(donnees, mois, moisCourant).map((m) => creer('button', {
+      type: 'button', class: 'puce', 'aria-pressed': String(m === mois), onclick: () => actions.allerAuMois(m),
+    }, nomMoisPuce(m, moisCourant)))),
+    estPeriodeDecalee(mois, donnees.debutsMois) && creer('p', { class: 'astuce' },
+      `Du ${dateCourte(debutPeriode(mois, donnees.debutsMois))} au ${dateCourte(finPeriode(mois, donnees.debutsMois))}`),
+  ];
+}
+
+// Titre de section ; couleur : en rose (la couleur du logo)
+function section(titre, couleur = false) {
+  return creer('h2', { class: `section${couleur ? ' section--couleur' : ''}` }, titre);
+}
+
+// Style d'une carte qui porte une teinte du logo (rose, bleu, or, violet…) : halo, surtitre et bouton
+function teinte(nom) {
+  return `--touche: ${TEINTES[nom][2]}`;
+}
+
+// Les dessins nomment leurs dégradés (id="j-boitier"…). Les écrans cachés restent dans la page : si deux dessins
+// portent le même id, le navigateur peut prendre celui de l'écran caché, qui ne s'affiche pas → l'objet
+// apparaît sans couleur. On ajoute donc un numéro unique à chaque id (et à ses usages « url(#…) »).
+let numeroDessin = 0;
+function dessin(code) {
+  const suffixe = `-d${numeroDessin++}`;
+  return versElement(code.replace(/id="([^"]+)"/g, `id="$1${suffixe}"`).replace(/url\(#([^)]+)\)/g, `url(#$1${suffixe})`));
+}
+
+// « 1 234,56 € » → « 1 234 » puis « ,56 € » en plus petit (renvoie une liste d'éléments)
 export function montantAvecCentimes(texte) {
   const virgule = texte.lastIndexOf(',');
-  const entier = virgule === -1 ? texte : texte.slice(0, virgule);
-  // En très grand et resserré, l'espace des milliers disparaît : chaque groupe de chiffres
-  // devient un <span> séparé par une marge (« 1 408 » reste lisible)
-  const groupes = entier.split(/[\s\u00a0\u202f]/).map((g, i) => creer('span', { class: i > 0 ? 'milliers' : null }, g));
-  return virgule === -1 ? groupes : [...groupes, creer('span', { class: 'centimes' }, texte.slice(virgule))];
+  return virgule === -1 ? [texte] : [texte.slice(0, virgule), creer('small', {}, texte.slice(virgule))];
 }
 
-// Carte du budget global (si défini), avec sa jauge
-function carteBudgetGlobal(donnees, totaux, actions) {
-  if (!donnees.budgetGlobal) return null;
+// Bouton pilule ; variante : 'verre' (second bouton d'une carte) ou 'grise'
+function pilule(texte, onclick, variante = null) {
+  return creer('button', { type: 'button', class: `pilule${variante ? ` pilule--${variante}` : ''}`, onclick }, texte);
+}
+
+// Carte « produit » : illustration sur un halo de couleur, surtitre et titre, puis un pied avec texte et bouton(s)
+// texte : chaîne ou liste de lignes ; boutons : un bouton, ou deux (ils passent alors sous le texte)
+function produit({ teinte: nom, illustration, cle = null, surtitre, titre, texte, boutons, seul = false, classe = '' }) {
+  const image = dessin(illustration);
+  if (cle) image.dataset.cle = cle; // pour que l'aiguille ou les pièces repartent de la dernière valeur
+  const lignes = Array.isArray(texte) ? texte : [texte];
+  return creer('article', { class: `produit${seul ? ' produit--seul' : ''} ${classe}`, style: teinte(nom) },
+    creer('div', { class: 'produit__image carte__image', 'aria-hidden': 'true' }, image),
+    creer('div', { class: 'produit__corps' },
+      creer('p', { class: 'produit__surtitre' }, surtitre),
+      creer('p', { class: 'produit__titre montant' }, titre)),
+    creer('div', { class: 'produit__pied' },
+      creer('p', { class: 'produit__texte' }, lignes.filter(Boolean).flatMap((l, i) => (i ? [creer('br'), l] : [l]))),
+      Array.isArray(boutons) ? creer('span', { class: 'duo' }, boutons) : boutons));
+}
+
+// Carte d'information : icône au trait, 1re phrase en gras, texte, et un chevron si elle est cliquable
+function info({ icone: nom, gras, texte, onclick = null, secouer = false }) {
+  const contenu = [
+    creer('span', { class: 'info__icone', 'aria-hidden': 'true' }, trait(nom)),
+    creer('p', { class: 'info__texte' }, creer('b', {}, gras), texte && creer('br'), texte),
+    onclick && creer('span', { class: 'info__chevron', 'aria-hidden': 'true' }, trait('chevron')),
+  ];
+  return onclick
+    ? creer('button', { type: 'button', class: `info info--bouton${secouer ? ' info--secouer' : ''}`, onclick }, contenu)
+    : creer('div', { class: 'info' }, contenu);
+}
+
+// Icône d'une catégorie (ou d'une sous-catégorie) sur un carré arrondi, posée sur un halo de sa couleur
+function emojiRang(element, couleur) {
+  return creer('span', { class: 'rang__emoji', style: `--c: ${couleur}`, 'aria-hidden': 'true' }, iconeDeCategorie(element, 34));
+}
+
+// Une ligne de liste groupée : icône, nom (+ « › sous-catégorie »), texte secondaire, et à droite un montant ou autre chose
+// balise : 'button' (ligne cliquable), 'div' ou 'li'
+function rang({ balise = 'div', classe = '', icone: gauche = null, nom, souscat = null, sous = null, droite = null, chevron = false, attributs = {} }) {
+  return creer(balise, { class: `rang ${classe}`, ...(balise === 'button' ? { type: 'button' } : {}), ...attributs },
+    gauche,
+    creer('span', { class: 'rang__corps' },
+      creer('span', { class: 'rang__textes' },
+        creer('span', { class: 'rang__nom' }, nom, souscat && creer('span', { class: 'rang__souscat' }, ` › ${souscat}`)),
+        sous && creer('span', { class: 'rang__sous' }, sous)),
+      droite,
+      chevron && creer('span', { class: 'info__chevron', 'aria-hidden': 'true' }, trait('chevron'))));
+}
+
+// Barre de progression fine ; niveau : 'ok', 'alerte' (orange) ou 'depasse' (rouge)
+function jauge(pourcent, niveau = 'ok', large = false) {
+  return creer('span', { class: `jauge-m${large ? ' jauge-m--large' : ''}${niveau !== 'ok' ? ` jauge-m--${niveau}` : ''}`, 'aria-hidden': 'true' },
+    creer('i', { 'data-largeur': String(Math.min(100, pourcent)) }));
+}
+
+// Barre de répartition (part d'une sous-catégorie, d'une catégorie…), de la couleur donnée
+function barreSous(pourcent, couleur) {
+  return creer('span', { class: 'barre-sous', style: `--c: ${couleur}`, 'aria-hidden': 'true' },
+    creer('i', { 'data-largeur': String(Math.min(100, pourcent)) }));
+}
+
+// Montant arrondi à l'euro : 66 919 → « 669 € »
+function formaterMontantCourtArrondi(centimes) {
+  return formaterMontantCourt(Math.round(centimes / 100) * 100);
+}
+
+// « +240,00 € » ou « −150,00 € »
+function texteMontantSigne(centimes) {
+  return (centimes >= 0 ? '+' : '−') + formaterMontant(Math.abs(centimes));
+}
+
+// Date d'un groupe de l'historique, comme dans la maquette : « Samedi 12 décembre », « Mardi 1er décembre »
+function jourLong(date) {
+  const [a, m, j] = date.split('-').map(Number);
+  const texte = new Date(a, m - 1, j).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return majuscule(texte).replace(/ 1 /, ' 1er ');
+}
+
+/* ===================== Accueil ===================== */
+
+// La vitrine du solde : les cartes bancaires sur un halo rose, le solde au centre, puis les trois totaux du mois
+function vitrine(totaux, mois, cumul) {
+  const resultat = totaux.solde;
+  const total = (libelle, montant) => creer('span', {},
+    creer('span', { class: 'vitrine__libelle' }, libelle),
+    creer('span', { class: 'vitrine__valeur montant' }, formaterMontantCourtArrondi(montant)));
+  return creer('article', { class: 'vitrine', style: teinte('rose') },
+    creer('div', { class: 'vitrine__image carte__image', 'aria-hidden': 'true' }, dessin(illustrationCartes('rose'))),
+    creer('div', { class: 'vitrine__corps' },
+      creer('p', { class: 'vitrine__surtitre' }, 'Solde du compte'),
+      // data-valeur : le solde « défile » jusqu'à sa valeur à l'affichage (app.js)
+      creer('p', { class: `vitrine__montant montant${cumul < 0 ? ' vitrine__montant--negatif' : ''}`, 'data-valeur': String(cumul) },
+        montantAvecCentimes(formaterMontant(cumul))),
+      creer('p', { class: `vitrine__puce${resultat < 0 ? ' vitrine__puce--negatif' : ''}` },
+        `${majuscule(nomDuMoisSeul(mois))} : ${resultat > 0 ? '+' : ''}${formaterMontant(resultat)}`),
+      creer('div', { class: 'vitrine__totaux' },
+        total('Reçu', totaux.revenus),
+        total('Dépensé', totaux.depenses),
+        total('Mis de côté', totaux.epargne + totaux.frais))));
+}
+
+// « Il reste 19 jours », « Mois terminé » ou « Le mois n'a pas commencé »
+function texteJoursRestants(donnees, mois, moisCourant) {
+  if (mois < moisCourant) return 'Mois terminé';
+  if (mois > moisCourant) return 'Le mois n’a pas commencé';
+  const jours = ecartJours(aujourdhui(), finPeriode(mois, donnees.debutsMois));
+  return jours <= 0 ? 'Dernier jour du mois' : `Il reste ${jours} jour${jours > 1 ? 's' : ''}`;
+}
+
+// Carte « produit » du budget du mois, avec le cadran à aiguille
+function produitBudget(donnees, totaux, mois, moisCourant, actions, { surtitre, seul = false, cle, bouton }) {
+  if (!donnees.budgetGlobal) {
+    return produit({
+      teinte: 'bleu', illustration: illustrationCadran('bleu', 0), cle, seul, surtitre,
+      titre: 'Pas de budget',
+      texte: 'Fixe un maximum pour l’ensemble de tes dépenses du mois.',
+      boutons: pilule('Définir', () => actions.modifierBudget(null)),
+    });
+  }
   const etat = calculerEtatBudget(totaux.depenses, donnees.budgetGlobal);
-  return carteCadran(etat, 'Budget du mois', 'accueil', actions);
-}
-
-// Carte « Dépenses par catégorie » avec le graphique en barres
-function carteRepartition(duMois, categorie, mois, actions) {
-  const totaux = calculerTotalParCategorie(duMois, 'depense');
-  if (totaux.length === 0) {
-    return creer('div', { class: 'carte' },
-      creer('h2', { class: 'carte__titre' }, 'Dépenses par catégorie'),
-      creer('p', { class: 'aide' }, 'Aucune dépense ce mois-ci.'));
-  }
-  const totalDepenses = totaux.reduce((s, t) => s + t.total, 0);
-  const lignes = totaux.map(({ categorieId, total }) => {
-    const c = categorie(categorieId);
-    return {
-      emoji: iconeCategorie(c),
-      libelle: c.nom,
-      valeur: total,
-      couleur: `var(--serie-${c.couleur})`,
-      texteValeur: formaterMontant(total),
-      textePourcent: `${pourcentage(total, totalDepenses)} %`,
-      // Toucher la ligne ouvre l'Historique de ce mois, filtré sur cette catégorie
-      action: () => actions.voirCategorie(categorieId),
-      libelleAction: `${c.nom} : ${formaterMontant(total)}, ${pourcentage(total, totalDepenses)} %. Voir ces dépenses de ${nomDuMoisSeul(mois)} dans l’historique`,
-    };
+  return produit({
+    teinte: 'bleu', illustration: illustrationCadran('bleu', etat.pourcentage), cle, seul, surtitre,
+    titre: etat.reste >= 0 ? `${formaterMontant(etat.reste)} restants` : `Dépassé de ${formaterMontant(-etat.reste)}`,
+    texte: [`${formaterMontant(etat.depense)} dépensés sur ${formaterMontantCourt(etat.plafond)}`, seul ? null : texteJoursRestants(donnees, mois, moisCourant)],
+    boutons: bouton,
   });
-  return creer('div', { class: 'carte' },
-    creer('h2', { class: 'carte__titre' }, 'Dépenses par catégorie'),
-    creerGraphiqueBarres(lignes, 'Répartition des dépenses du mois par catégorie'));
 }
 
-// Écran d'accueil : solde du compte (avec le mois en pastille), budget global, répartition
-export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, actions }) {
-  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
-  const cumul = calculerSoldeCumule(donnees.transactions, mois, donnees.debutsMois);
-  const totaux = calculerTotaux(duMois);
-  const vide = creer('div', { class: 'carte' },
-    etatVide('🪙', 'Aucune transaction ce mois-ci, appuie sur +',
-      'Note tes dépenses et tes revenus au fil de l’eau : tu sauras toujours où tu en es.'));
-  // Toute première utilisation : seulement l'invitation (un solde à 0 n'apprendrait rien)
-  if (donnees.transactions.length === 0) {
-    remplir(conteneur, vide);
-    return;
-  }
-  remplir(conteneur,
-    carteSolde(totaux, mois, cumul, discret, actions),
-    duMois.length === 0 ? vide : [
-      carteBudgetGlobal(donnees, totaux, actions),
-      carteRepartition(duMois, indexerCategories(donnees.categories), mois, actions),
-    ],
-    carteNouveauMois(donnees, mois, moisCourant, actions),
-  );
+// Avancée vers l'objectif du compte épargne (0 à 100), le solde et le texte « 45 % de l'objectif de 3 000 € »
+function etatEpargne(donnees, fin) {
+  const solde = calculerSoldesEpargne(donnees.transactions, { dateLimite: fin, soldesInitiaux: donnees.soldesInitiaux }).get(ID_COMPTE_EPARGNE) ?? 0;
+  const objectif = donnees.objectifs[ID_COMPTE_EPARGNE];
+  const utilise = calculerUtilise(donnees.transactions, ID_COMPTE_EPARGNE, fin);
+  const avance = Math.max(solde, 0) + utilise;
+  const pourcent = objectif ? Math.min(100, pourcentage(avance, objectif)) : 0;
+  let texte = 'Pas encore d’objectif';
+  if (objectif) texte = avance >= objectif ? `Objectif de ${formaterMontantCourt(objectif)} atteint 🎉` : `${pourcent} % de l’objectif de ${formaterMontantCourt(objectif)}`;
+  return { solde, objectif, utilise, pourcent, texte };
+}
+
+// Carte « produit » du compte épargne, avec le bocal qui se remplit
+function produitEpargne(donnees, fin, actions, { surtitre, boutons, texteEnPlus = null }) {
+  const e = etatEpargne(donnees, fin);
+  return produit({
+    teinte: 'or',
+    illustration: illustrationBocal('or', e.pourcent, e.objectif ? `de ${formaterMontantCourt(e.objectif)}` : 'sans objectif'),
+    cle: 'bocal', surtitre,
+    titre: montantAvecCentimes(formaterMontant(e.solde)),
+    texte: [e.texte, texteEnPlus],
+    boutons,
+  });
+}
+
+// Catégories qui ont dépassé leur plafond ce mois-ci : une carte d'information chacune
+function aSurveiller(donnees, parCategorie, categorie, actions) {
+  const depasses = Object.entries(donnees.budgets)
+    .filter(([id, plafond]) => (parCategorie.get(id) ?? 0) > plafond && categorie(id) !== CATEGORIE_INCONNUE);
+  if (depasses.length === 0) return null;
+  return [
+    section('À surveiller'),
+    depasses.map(([id, plafond]) => info({
+      icone: 'alerte',
+      gras: `${categorie(id).nom} a dépassé son plafond de ${formaterMontant(parCategorie.get(id) - plafond)}.`,
+      texte: `${formaterMontant(parCategorie.get(id))} dépensés sur ${formaterMontant(plafond)} ce mois-ci.`,
+      onclick: () => actions.voirDetail(id),
+      secouer: true,
+    })),
+  ];
+}
+
+// Les dépenses du mois par catégorie, en tuiles carrées qui défilent (la plus grosse d'abord)
+function tuilesCategories(duMois, categorie, actions) {
+  const totaux = calculerTotalParCategorie(duMois, 'depense');
+  return [
+    section('Tes dépenses par catégorie', true),
+    totaux.length === 0
+      ? creer('p', { class: 'vide' }, 'Pas encore de dépense ce mois-ci.')
+      : creer('div', { class: 'tuiles' }, totaux.map(({ categorieId, total }) => creer('button', {
+        type: 'button', class: 'tuile', onclick: () => actions.voirDetail(categorieId),
+        'aria-label': `${categorie(categorieId).nom} : ${formaterMontant(total)}`,
+      },
+      creer('span', { class: 'tuile__objet', 'aria-hidden': 'true' }, iconeDeCategorie(categorie(categorieId), 52)),
+      creer('span', { class: 'tuile__nom' }, categorie(categorieId).nom),
+      creer('span', { class: 'tuile__montant montant' }, formaterMontantCourtArrondi(total))))),
+  ];
 }
 
 // En fin de mois, propose de faire commencer le mois suivant (quand la paye arrive)
@@ -233,42 +315,52 @@ function carteNouveauMois(donnees, mois, moisCourant, actions) {
   const prochain = decalerMois(mois, 1);
   // Seulement sur le mois en cours, à partir du 15, et si le mois suivant n'a pas déjà de début
   if (mois !== moisCourant || donnees.debutsMois[prochain] || aujourdhui() < bornesDebut(prochain).min) return null;
-  return creer('div', { class: 'carte carte-nouveau-mois' },
-    creer('p', {}, creer('strong', {}, 'Ta paye est arrivée ?'), creer('br'),
-      creer('span', { class: 'aide' }, `Fais commencer ${nomDuMoisSeul(prochain)} dès aujourd’hui : tes prochaines transactions compteront pour ce mois.`)),
-    creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: actions.commencerMois },
-      `Commencer ${nomDuMoisSeul(prochain)}`));
+  return info({
+    icone: 'calendrier',
+    gras: 'Ta paye est arrivée ?',
+    texte: `Fais commencer ${nomDuMoisSeul(prochain)} dès aujourd’hui : tes prochaines transactions compteront pour ce mois.`,
+    onclick: actions.commencerMois,
+  });
+}
+
+// Écran d'accueil : puces des mois, vitrine du solde, « Ce mois-ci » (budget, épargne), à surveiller, tuiles
+export function rendreAccueil(conteneur, { donnees, mois, moisCourant, actions }) {
+  if (donnees.transactions.length === 0) {
+    // Toute première utilisation : seulement l'invitation (un solde à 0 n'apprendrait rien)
+    remplir(conteneur, creer('div', { class: 'groupe groupe--vide' },
+      etatVide('🪙', 'Appuie sur + pour noter ta première dépense',
+        'Note tes dépenses et tes revenus au fil de l’eau : tu sauras toujours où tu en es.')));
+    return;
+  }
+  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
+  const totaux = calculerTotaux(duMois);
+  const cumul = calculerSoldeCumule(donnees.transactions, mois, donnees.debutsMois);
+  const fin = finPeriode(mois, donnees.debutsMois);
+  const categorie = indexerCategories(donnees.categories);
+  const parCategorie = new Map(calculerTotalParCategorie(duMois, 'depense').map((t) => [t.categorieId, t.total]));
+  remplir(conteneur,
+    pucesMois(donnees, mois, moisCourant, actions),
+    vitrine(totaux, mois, cumul),
+    creer('p', { class: 'astuce' }, 'Glisse la carte sur le côté pour changer de mois'),
+    carteNouveauMois(donnees, mois, moisCourant, actions),
+    section('Ce mois-ci'),
+    creer('div', { class: 'carrousel' },
+      produitBudget(donnees, totaux, mois, moisCourant, actions, {
+        surtitre: 'Budget du mois', cle: 'accueil', bouton: pilule('Détails', () => actions.voirDetail('budget')),
+      }),
+      produitEpargne(donnees, fin, actions, {
+        surtitre: 'Épargne',
+        boutons: pilule('Verser', () => actions.ajouterEpargne('epargne', ID_COMPTE_EPARGNE)),
+      })),
+    aSurveiller(donnees, parCategorie, categorie, actions),
+    tuilesCategories(duMois, categorie, actions),
+  );
 }
 
 /* ===================== Historique ===================== */
 
-// Rangée de pastilles de filtre (« Toutes » + les catégories utilisées ce mois-ci)
-function barreFiltres(categories, filtre, actions) {
-  const bouton = (id, contenu) => creer('button', {
-    type: 'button',
-    class: 'filtre',
-    'aria-pressed': String(filtre === id),
-    onclick: () => actions.changerFiltre(id),
-  }, contenu);
-  return creer('div', { class: 'filtres', role: 'group', 'aria-label': 'Filtrer par catégorie' },
-    bouton(null, 'Toutes'),
-    categories.map((c) => bouton(c.id, [iconeCategorie(c, 20), ` ${c.nom}`])),
-  );
-}
-
-// Résumé affiché quand un filtre est actif : « 171,50 € · 3 transactions »
-function resumeFiltre(transactions, categorie) {
-  // Pour un compte d'épargne, les retraits viennent en déduction des versements
-  const total = transactions.reduce((s, t) => s + (t.type === 'retrait' ? -t.montant : t.montant), 0);
-  const nb = transactions.length;
-  return creer('p', { class: 'resume-filtre' },
-    creer('strong', {}, categorie.nom), ' : ',
-    creer('span', { class: 'montant' }, formaterMontant(total)),
-    ` · ${nb} transaction${nb > 1 ? 's' : ''}`);
-}
-
 // Couleur du montant selon le type (l'épargne reste neutre : ce n'est ni un gain ni une perte)
-const CLASSES_MONTANT = { depense: '', revenu: 'montant--revenu', epargne: 'montant--epargne', retrait: 'montant--epargne' };
+const CLASSES_MONTANT = { depense: '', revenu: 'rang__montant--plus', epargne: 'rang__montant--epargne', retrait: 'rang__montant--epargne' };
 
 // Texte secondaire d'une ligne : la note, ou à défaut la nature du mouvement d'épargne
 function noteTransaction(transaction) {
@@ -282,29 +374,27 @@ function noteTransaction(transaction) {
   return texte;
 }
 
-// Une ligne de transaction : un toucher ouvre la modification ;
+// Contenu d'une ligne de transaction : l'icône de la sous-catégorie (sinon de la catégorie), « Sport › Foot », la note
+function rangTransaction(transaction, categorie, { balise = 'div', attributs = {} } = {}) {
+  const sous = trouverSousCategorie(categorie, transaction.sousCategorieId);
+  const recurrente = transaction.recurrenteId !== null;
+  return rang({
+    balise, attributs,
+    icone: emojiRang(sous ?? categorie, couleurCategorie(categorie)),
+    nom: categorie.nom,
+    souscat: sous?.nom,
+    sous: [noteTransaction(transaction), recurrente && creer('span', { class: 'rang__repete', title: 'Chaque mois' }, ' ', trait('repeter'),
+      creer('span', { class: 'visuellement-cache' }, ' (chaque mois)'))],
+    droite: creer('span', { class: `rang__montant montant ${estPayeeParEpargne(transaction) ? 'rang__montant--epargne' : CLASSES_MONTANT[transaction.type]}` },
+      formaterMontantSigne(montantDebite(transaction), transaction.type)),
+  });
+}
+
+// Une ligne de l'historique : un toucher ouvre la modification ;
 // glissée vers la droite elle s'ouvre aussi, vers la gauche elle est supprimée (avec « Annuler »)
 function ligneTransaction(transaction, categorie, actions) {
-  const recurrente = transaction.recurrenteId !== null;
   const ligne = creer('li', {},
-    creer('button', {
-      type: 'button',
-      class: 'ligne-transaction',
-      onclick: () => actions.modifierTransaction(transaction),
-    },
-    badgeCategorie(categorie),
-    creer('span', { class: 'ligne-transaction__texte' },
-      creer('span', { class: 'ligne-transaction__nom' }, categorie.nom,
-        trouverSousCategorie(categorie, transaction.sousCategorieId)
-          && creer('span', { class: 'ligne-transaction__sous' }, ` › ${trouverSousCategorie(categorie, transaction.sousCategorieId).nom}`),
-        recurrente && creer('span', { class: 'ligne-transaction__recurrente', title: 'Chaque mois' },
-          icone('M17 2l4 4-4 4', 'M3 11V9a3 3 0 0 1 3-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 0 1-3 3H3'),
-          creer('span', { class: 'visuellement-cache' }, ' (chaque mois)'))),
-      noteTransaction(transaction) && creer('span', { class: 'ligne-transaction__note' }, noteTransaction(transaction))),
-    // Payée avec l'épargne : montant en gris, comme les autres mouvements d'épargne (hors budget du mois)
-    creer('span', { class: `ligne-transaction__montant montant ${estPayeeParEpargne(transaction) ? 'montant--epargne' : CLASSES_MONTANT[transaction.type]}` },
-      formaterMontantSigne(montantDebite(transaction), transaction.type)),
-    ));
+    rangTransaction(transaction, categorie, { balise: 'button', attributs: { onclick: () => actions.modifierTransaction(transaction) } }));
   return rendreGlissable(ligne, {
     libelleGauche: 'Supprimer',
     surGauche: () => actions.supprimerTransaction(transaction),
@@ -313,42 +403,55 @@ function ligneTransaction(transaction, categorie, actions) {
   });
 }
 
-// Un groupe « jour » : titre (Aujourd'hui, Hier, Lundi 5 octobre) + ses transactions
+// Un jour : « Samedi 12 décembre » et son total, puis ses transactions dans une carte
 function groupeJour(groupe, categorie, actions) {
-  return creer('section', { class: 'jour' },
-    creer('h2', { class: 'jour__titre' },
-      creer('span', {}, libelleJour(groupe.date)),
+  return creer('section', {},
+    creer('div', { class: 'jour' },
+      creer('h2', {}, jourLong(groupe.date)),
       // Total du jour pour le budget ; rien si 0 (ex. un jour avec seulement un achat payé avec l'épargne)
       groupe.solde !== 0 && creer('span', { class: 'montant' }, formaterMontantSigne(Math.abs(groupe.solde), groupe.solde >= 0 ? 'revenu' : 'depense'))),
-    creer('ul', { class: 'liste carte' },
-      groupe.transactions.map((t) => ligneTransaction(t, categorie(t.categorieId), actions))),
-  );
+    creer('ul', { class: 'groupe groupe--liste' }, groupe.transactions.map((t) => ligneTransaction(t, categorie(t.categorieId), actions))));
 }
 
-// Écran Historique : champ de recherche (notes de tous les mois), filtres, puis transactions groupées par jour
-export function rendreHistorique(conteneur, { donnees, mois, filtre, recherche, actions }) {
-  if (donnees.transactions.length === 0) {
-    remplir(conteneur, creer('div', { class: 'carte' },
-      etatVide('🧾', 'Aucune transaction ce mois-ci, appuie sur +', 'Tes dépenses et revenus apparaîtront ici, jour par jour.')));
-    return;
-  }
+// Puces de filtre : « Toutes » puis les catégories utilisées
+function pucesFiltre(categories, filtre, actions) {
+  const puce = (id, contenu) => creer('button', {
+    type: 'button', class: 'puce', 'aria-pressed': String(filtre === id), onclick: () => actions.changerFiltre(id),
+  }, contenu);
+  return rangeePuces('puces--filtre', 'Filtrer par catégorie',
+    [puce(null, 'Toutes'), ...categories.map((c) => puce(c.id, [iconeDeCategorie(c, 22), ` ${c.nom}`]))]);
+}
+
+// Le bilan du mois en haut de l'historique : dépensé, reçu, nombre de transactions
+function bilan(duMois) {
+  const totaux = calculerTotaux(duMois);
+  const case_ = (libelle, valeur, classe = '') => creer('span', {},
+    creer('span', { class: 'bilan__libelle' }, libelle),
+    creer('span', { class: `bilan__valeur montant ${classe}` }, valeur));
+  return creer('div', { class: 'bilan' },
+    case_('Dépensé', formaterMontant(totaux.depenses)),
+    case_('Reçu', formaterMontant(totaux.revenus), 'bilan__valeur--plus'),
+    case_('Transactions', String(duMois.length)));
+}
+
+// Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), bilan, filtres, jours
+export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre, recherche, actions }) {
   // Les résultats sont dans leur propre zone : en tapant, on ne redessine qu'elle (le champ garde le focus)
   const resultats = creer('div', { class: 'historique__resultats' });
   const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions));
   const champ = creer('input', {
     type: 'search',
-    class: 'recherche__champ',
-    placeholder: 'Rechercher (note, sous-catégorie)',
+    placeholder: 'Rechercher dans les notes',
     'aria-label': 'Rechercher dans les notes et les sous-catégories de tous les mois',
     enterkeyhint: 'search',
     autocomplete: 'off',
     value: recherche,
     oninput: (evenement) => { actions.changerRecherche(evenement.target.value); afficher(evenement.target.value); },
   });
-  const barreRecherche = creer('label', { class: 'recherche' },
-    icone('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M20 20l-4-4'),
-    champ);
-  remplir(conteneur, barreRecherche, resultats);
+  remplir(conteneur,
+    pucesMois(donnees, mois, moisCourant, actions),
+    creer('label', { class: 'recherche recherche--verre verre' }, trait('loupe'), champ),
+    resultats);
   afficher(recherche);
 }
 
@@ -357,122 +460,285 @@ function nomsSousCategories(categories) {
   return new Map(categories.flatMap((c) => (c.sous ?? []).map((s) => [s.id, s.nom])));
 }
 
-// Contenu sous le champ : sans recherche, le mois affiché ; avec une recherche, les notes de TOUS les mois
+// Contenu sous le champ : sans recherche, le mois affiché (bilan, filtres, jours) ; avec une recherche, tous les mois
 function contenuHistorique(donnees, mois, filtre, texte, actions) {
   const categorie = indexerCategories(donnees.categories);
   const enRecherche = texte.trim() !== '';
-  const base = enRecherche
-    ? rechercherDansNotes(donnees.transactions, texte, nomsSousCategories(donnees.categories))
-    : transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
-  if (base.length === 0) {
-    return creer('div', { class: 'carte' }, enRecherche
-      ? etatVide('🔍', 'Aucun résultat', 'La recherche porte sur les notes et les sous-catégories de tous les mois.')
-      : etatVide('🧾', 'Aucune transaction ce mois-ci, appuie sur +', 'Tes dépenses et revenus apparaîtront ici, jour par jour.'));
-  }
+  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
+  const base = enRecherche ? rechercherDansNotes(donnees.transactions, texte, nomsSousCategories(donnees.categories)) : duMois;
   const utilisees = categoriesUtilisees(base, donnees.categories);
   // Un filtre sur une catégorie absente est ignoré
   const filtreActif = utilisees.some((c) => c.id === filtre) ? filtre : null;
   const visibles = filtreActif ? base.filter((t) => t.categorieId === filtreActif) : base;
-  let entete;
-  if (enRecherche) {
-    entete = creer('p', { class: 'aide aide--centre', role: 'status' },
-      `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`);
-  } else if (filtreActif) {
-    entete = resumeFiltre(visibles, categorie(filtreActif));
-  } else {
-    entete = creer('p', { class: 'aide aide--centre' }, 'Touche une transaction pour la modifier. Glisse-la vers la gauche pour la supprimer.');
+  let vide = null;
+  if (base.length === 0) {
+    vide = creer('p', { class: 'vide' }, enRecherche
+      ? 'Aucune transaction ne correspond (la recherche porte sur les notes et les sous-catégories de tous les mois).'
+      : 'Aucune transaction ce mois-ci. Appuie sur + pour en ajouter une.');
   }
   return [
-    barreFiltres(utilisees, filtreActif, actions),
-    entete,
+    enRecherche
+      ? creer('p', { class: 'astuce', role: 'status' }, `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`)
+      : bilan(duMois),
+    utilisees.length > 0 && pucesFiltre(utilisees, filtreActif, actions),
+    vide,
     grouperParJour(visibles).map((g) => groupeJour(g, categorie, actions)),
+    visibles.length > 0 && creer('p', { class: 'note-bas' }, 'Touche une ligne pour la modifier, glisse-la vers la gauche pour la supprimer.'),
   ];
 }
 
 /* ===================== Budgets ===================== */
 
-// Carte du budget global : jauge si défini, sinon invitation à le définir
-function carteBudgetGlobalEditable(donnees, totalDepenses, actions) {
-  if (!donnees.budgetGlobal) {
-    return creer('div', { class: 'carte' },
-      creer('h2', { class: 'carte__titre' }, 'Budget global du mois'),
-      creer('p', { class: 'aide aide--sous-champ' }, 'Fixe un maximum pour l’ensemble de tes dépenses du mois.'),
-      creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: () => actions.modifierBudget(null) },
-        'Définir un budget global'));
-  }
-  const etat = calculerEtatBudget(totalDepenses, donnees.budgetGlobal);
-  return carteCadran(etat, 'Budget global du mois', 'budgets', actions);
+// Niveau d'une jauge à partir de l'état du budget
+const niveauJauge = (etat) => (etat.niveau === 'ok' ? 'ok' : etat.niveau);
+
+// Ligne d'une catégorie avec plafond : « 45 € / 60 € », la jauge, puis « Reste 15 € » ou « Dépassé de 5 € »
+function rangBudget(categorie, etat, actions) {
+  const reste = etat.reste >= 0 ? `Reste ${formaterMontant(etat.reste)}` : `Dépassé de ${formaterMontant(-etat.reste)}`;
+  return creer('button', {
+    type: 'button', class: `rang rang--lien${etat.niveau === 'depasse' ? ' rang--secouer' : ''}`, onclick: () => actions.voirDetail(categorie.id),
+    'aria-label': `${categorie.nom} : ${formaterMontant(etat.depense)} sur ${formaterMontant(etat.plafond)}, ${reste}`,
+  },
+  emojiRang(categorie, couleurCategorie(categorie)),
+  creer('span', { class: 'rang__corps' },
+    creer('span', { class: 'rang__textes' },
+      creer('span', { class: 'rang__ligne' },
+        creer('span', { class: 'rang__nom' }, categorie.nom),
+        creer('span', { class: 'rang__sous montant' }, `${formaterMontant(etat.depense)} / ${formaterMontantCourtArrondi(etat.plafond)}`)),
+      jauge(etat.pourcentage, niveauJauge(etat)),
+      creer('span', { class: `rang__sous ${etat.niveau === 'depasse' ? 'rang__sous--rouge' : etat.niveau === 'alerte' ? 'rang__sous--orange' : ''}` }, reste))));
 }
 
-// Répartition d'une catégorie entre ses sous-catégories : une barre en segments + la légende
-// (« Foot 30 € · Salle 15 € · Autre 5 € »). Rien si aucune dépense du mois n'a de sous-catégorie.
-function repartitionSous(categorie, transactionsDuMois) {
-  const totaux = totauxParSousCategorie(transactionsDuMois, categorie.id);
-  if (!totaux.some((t) => t.sousCategorieId !== null)) return null;
-  const total = totaux.reduce((s, t) => s + t.total, 0);
-  const nom = (t) => trouverSousCategorie(categorie, t.sousCategorieId)?.nom ?? 'Autre';
-  // Chaque segment est un peu plus clair que le précédent (même couleur que la catégorie)
-  const opacite = (i) => Math.max(0.25, 1 - i * 0.22);
-  return creer('div', { class: 'repartition-sous', style: `--couleur: ${couleurCategorie(categorie)}` },
-    creer('div', { class: 'repartition-sous__barre', 'aria-hidden': 'true' },
-      totaux.map((t, i) => creer('span', { style: `flex: ${t.total} 1 0; opacity: ${opacite(i)}` }))),
-    creer('p', { class: 'repartition-sous__legende' },
-      totaux.map((t, i) => creer('span', {},
-        creer('i', { style: `opacity: ${opacite(i)}`, 'aria-hidden': 'true' }),
-        `${nom(t)} ${formaterMontantCourt(t.total)}`))),
-    creer('span', { class: 'visuellement-cache' }, `sur ${formaterMontant(total)}`));
-}
-
-// Ligne d'une catégorie avec plafond : jauge cliquable, puis la répartition par sous-catégorie
-function ligneBudget(categorie, etat, actions, duMois) {
-  return creer('li', {},
-    creer('button', { type: 'button', class: 'ligne-budget', onclick: () => actions.modifierBudget(categorie.id) },
-      creerBlocJauge(categorie.nom, etat, iconeCategorie(categorie)),
-      repartitionSous(categorie, duMois)));
-}
-
-// Ligne d'une catégorie sans plafond : dépensé ce mois-ci + invitation
-function ligneSansPlafond(categorie, depense, actions, duMois) {
-  return creer('li', { class: 'ligne-sans-plafond' },
-    creer('button', { type: 'button', class: 'ligne-transaction', onclick: () => actions.modifierBudget(categorie.id) },
-      badgeCategorie(categorie),
-      creer('span', { class: 'ligne-transaction__texte' },
-        creer('span', { class: 'ligne-transaction__nom' }, categorie.nom),
-        creer('span', { class: 'ligne-transaction__note' }, `${formaterMontant(depense)} dépensés`)),
-      creer('span', { class: 'lien-action' }, 'Définir')),
-    repartitionSous(categorie, duMois));
-}
-
-// Écran Budgets : budget global, catégories avec plafond (les plus consommées d'abord), puis sans plafond
-export function rendreBudgets(conteneur, { donnees, mois, actions }) {
+// Écran Budgets : budget global (cadran), catégories avec plafond (les plus consommées d'abord), puis sans plafond
+export function rendreBudgets(conteneur, { donnees, mois, moisCourant, actions }) {
   const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
-  const depensesParCategorie = new Map(calculerTotalParCategorie(duMois, 'depense').map((t) => [t.categorieId, t.total]));
-  const totalDepenses = calculerTotaux(duMois).depenses;
-  const categoriesDepense = donnees.categories.filter((c) => c.type === 'depense');
-
-  const avecPlafond = categoriesDepense
+  const totaux = calculerTotaux(duMois);
+  const parCategorie = new Map(calculerTotalParCategorie(duMois, 'depense').map((t) => [t.categorieId, t.total]));
+  const depenses = donnees.categories.filter((c) => c.type === 'depense');
+  const avecPlafond = depenses
     .filter((c) => donnees.budgets[c.id])
-    .map((c) => ({ categorie: c, etat: calculerEtatBudget(depensesParCategorie.get(c.id) ?? 0, donnees.budgets[c.id]) }))
+    .map((c) => ({ categorie: c, etat: calculerEtatBudget(parCategorie.get(c.id) ?? 0, donnees.budgets[c.id]) }))
     .sort((a, b) => b.etat.pourcentage - a.etat.pourcentage);
-  const sansPlafond = categoriesDepense.filter((c) => !donnees.budgets[c.id]);
-
+  // Sans plafond : celles qui ont des dépenses ce mois-ci d'abord, puis les autres
+  const sansPlafond = depenses.filter((c) => !donnees.budgets[c.id])
+    .sort((a, b) => (parCategorie.get(b.id) ?? 0) - (parCategorie.get(a.id) ?? 0));
   remplir(conteneur,
-    carteBudgetGlobalEditable(donnees, totalDepenses, actions),
-    creer('h2', { class: 'titre-section' }, 'Par catégorie'),
+    pucesMois(donnees, mois, moisCourant, actions),
+    section('Budget global'),
+    produitBudget(donnees, totaux, mois, moisCourant, actions, {
+      surtitre: majuscule(nomDuMoisSeul(mois)), seul: true, cle: 'budgets',
+      bouton: pilule('Modifier', () => actions.modifierBudget(null)),
+    }),
+    section('Par catégorie'),
     avecPlafond.length > 0
-      ? creer('ul', { class: 'liste carte liste--budgets' }, avecPlafond.map(({ categorie, etat }) => ligneBudget(categorie, etat, actions, duMois)))
-      : creer('p', { class: 'aide aide--centre' }, 'Aucun plafond pour l’instant. Touche une catégorie ci-dessous pour en définir un.'),
+      ? creer('div', { class: 'groupe' }, avecPlafond.map(({ categorie, etat }) => rangBudget(categorie, etat, actions)))
+      : creer('p', { class: 'vide' }, 'Aucun plafond pour l’instant. Touche une catégorie ci-dessous pour en fixer un.'),
     sansPlafond.length > 0 && [
-      creer('h2', { class: 'titre-section' }, 'Sans plafond'),
-      creer('ul', { class: 'liste carte' }, sansPlafond.map((c) => ligneSansPlafond(c, depensesParCategorie.get(c.id) ?? 0, actions, duMois))),
+      section('Sans plafond', true),
+      creer('div', { class: 'groupe' }, sansPlafond.map((c) => rang({
+        balise: 'button', classe: 'rang--lien', attributs: { onclick: () => actions.voirDetail(c.id) },
+        icone: emojiRang(c, couleurCategorie(c)),
+        nom: c.nom,
+        sous: parCategorie.get(c.id) ? `${formaterMontant(parCategorie.get(c.id))} ce mois-ci` : 'Rien ce mois-ci',
+        chevron: true,
+      }))),
     ],
   );
 }
 
+/* ===================== Feuille de détail (budget du mois ou catégorie) ===================== */
+
+// Contenu de la feuille « détail » : cle = 'budget' (budget du mois) ou l'id d'une catégorie de dépense
+export function contenuDetail(cle, { donnees, mois, actions }) {
+  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
+  const totaux = calculerTotaux(duMois);
+  const categorie = indexerCategories(donnees.categories);
+  const nomMois = nomDuMoisSeul(mois);
+  if (cle === 'budget') {
+    const tops = calculerTotalParCategorie(duMois, 'depense').slice(0, 6);
+    const max = tops[0]?.total || 1;
+    return [
+      creer('div', { class: 'apercu apercu--detail' },
+        creer('span', { class: 'detail__montant montant', 'data-valeur': String(totaux.depenses) }, formaterMontant(totaux.depenses)),
+        creer('span', { class: 'detail__plafond' }, donnees.budgetGlobal
+          ? `dépensés sur ${formaterMontantCourt(donnees.budgetGlobal)} en ${nomMois}`
+          : `dépensés en ${nomMois} · pas de budget global`)),
+      tops.length > 0 && [
+        creer('h3', { class: 'feuille__section' }, 'Où part l’argent'),
+        creer('div', { class: 'groupe groupe--feuille' }, tops.map(({ categorieId, total }) => detailLigne(
+          emojiRang(categorie(categorieId), couleurCategorie(categorie(categorieId))), categorie(categorieId).nom, total, total / max * 100,
+          couleurCategorie(categorie(categorieId))))),
+      ],
+      creer('div', { class: 'detail__actions' },
+        pilule(donnees.budgetGlobal ? 'Modifier le budget' : 'Définir un budget', () => actions.modifierBudget(null), 'grise')),
+    ];
+  }
+  const c = categorie(cle);
+  const couleur = couleurCategorie(c);
+  const total = duMois.filter((t) => t.type === 'depense' && t.categorieId === cle && !estPayeeParEpargne(t)).reduce((s, t) => s + t.montant, 0);
+  const plafond = donnees.budgets[cle];
+  const etat = plafond ? calculerEtatBudget(total, plafond) : null;
+  // Par sous-catégorie : toutes ses sous-catégories (même à 0 €), et « Sans sous-catégorie » s'il y en a
+  const parSous = new Map(totauxParSousCategorie(duMois, cle).map((t) => [t.sousCategorieId, t.total]));
+  const lignes = [
+    ...(c.sous ?? []).map((s) => ({ element: s, nom: s.nom, total: parSous.get(s.id) ?? 0 })),
+    ...(parSous.get(null) ? [{ element: c, nom: 'Sans sous-catégorie', total: parSous.get(null) }] : []),
+  ].sort((a, b) => b.total - a.total);
+  const recentes = trierParDateDecroissante(duMois.filter((t) => t.categorieId === cle)).slice(0, 4);
+  return [
+    creer('div', { class: 'apercu apercu--detail' },
+      creer('span', { class: 'apercu__icone', style: `--c: ${couleur}`, 'aria-hidden': 'true' }, iconeDeCategorie(c, 64)),
+      creer('span', { class: 'detail__montant montant', 'data-valeur': String(total) }, formaterMontant(total)),
+      creer('span', { class: 'detail__plafond' }, `en ${nomMois}${plafond ? ` · plafond ${formaterMontant(plafond)}` : ' · sans plafond'}`)),
+    etat && [
+      jauge(etat.pourcentage, niveauJauge(etat), true),
+      etat.reste < 0 && creer('p', { class: 'detail__alerte' }, `Dépassé de ${formaterMontant(-etat.reste)}`),
+    ],
+    lignes.length > 0 && [
+      creer('h3', { class: 'feuille__section' }, 'Par sous-catégorie'),
+      creer('div', { class: 'groupe groupe--feuille' },
+        lignes.map((l) => detailLigne(emojiRang(l.element, couleur), l.nom, l.total, total ? l.total / total * 100 : 0, couleur))),
+    ],
+    recentes.length > 0 && [
+      creer('h3', { class: 'feuille__section' }, 'Dernières dépenses'),
+      creer('div', { class: 'groupe groupe--feuille' }, recentes.map((t) => rangTransaction(t, c))),
+    ],
+    creer('div', { class: 'detail__actions' },
+      pilule('Voir dans l’historique', () => actions.voirCategorie(cle), 'grise'),
+      pilule(plafond ? 'Modifier le plafond' : 'Fixer un plafond', () => actions.modifierBudget(cle), 'grise')),
+  ];
+}
+
+// Ligne d'une feuille de détail : icône, nom, montant, et une barre de la part
+function detailLigne(gauche, nom, montant, part, couleur) {
+  return creer('div', { class: 'rang' },
+    gauche,
+    creer('span', { class: 'rang__corps' },
+      creer('span', { class: 'rang__textes' },
+        creer('span', { class: 'rang__ligne' },
+          creer('span', { class: 'rang__nom' }, nom),
+          creer('span', { class: 'rang__montant montant' }, formaterMontant(montant))),
+        barreSous(part, couleur))));
+}
+
+/* ===================== Épargne ===================== */
+
+// Pourcentage en dixièmes : 76 → « +7,6 % »
+function textePourcentDixiemes(pourMille) {
+  const valeur = (Math.abs(pourMille) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${pourMille >= 0 ? '+' : '−'}${valeur} %`;
+}
+
+// Carte « produit » du PEA : valeur, plus-value, montant investi et frais
+function produitPea(donnees, resume, actions) {
+  const pea = donnees.pea;
+  if (!pea) {
+    return produit({
+      teinte: 'violet', illustration: illustrationCourbe('violet'), surtitre: 'PEA', titre: 'Suis ton PEA',
+      texte: 'Relève sa valeur chaque mois pour voir ta plus-value et son évolution.',
+      boutons: pilule('Ajouter', actions.parametresPea),
+    });
+  }
+  const pv = resume.plusValue;
+  const pourcent = pv && pv.pourMille !== null && pv.pourMille !== undefined ? textePourcentDixiemes(pv.pourMille) : '';
+  const frais = totalFrais(donnees.transactions, pea.compteId);
+  return produit({
+    teinte: 'violet', illustration: illustrationCourbe('violet', pourcent),
+    surtitre: `PEA${resume.valeur !== null && resume.releve && resume.valeur !== resume.releve.valeur ? ' · valeur estimée' : ''}`,
+    titre: montantAvecCentimes(formaterMontant(resume.valeur ?? resume.investi)),
+    texte: [
+      pv ? `${pv.montant < 0 ? 'Moins' : 'Plus'}-value : ${texteMontantSigne(pv.montant)}${pourcent ? ` (${pourcent})` : ''}` : 'Fais un premier relevé pour voir ta plus-value',
+      `${formaterMontantCourtArrondi(resume.investi)} investis${frais > 0 ? ` · ${formaterMontantCourtArrondi(frais)} de frais` : ''}`,
+    ],
+    boutons: [pilule('Faire le point', () => actions.ajouterReleve()), pilule('Verser', () => actions.ajouterEpargne('epargne', pea.compteId), 'verre')],
+  });
+}
+
+// Écran Épargne : « Tes comptes » (le bocal du compte épargne, la courbe du PEA), « Bon à savoir », puis l'évolution du PEA
+export function rendreEpargne(conteneur, { donnees, mois, actions }) {
+  const fin = finPeriode(mois, donnees.debutsMois);
+  const pea = donnees.pea;
+  const resume = pea ? resumerPea(pea, donnees.transactions, donnees.soldesInitiaux[pea.compteId] ?? 0, fin) : null;
+  const e = etatEpargne(donnees, fin);
+  remplir(conteneur,
+    section('Tes comptes'),
+    creer('div', { class: 'carrousel' },
+      produitEpargne(donnees, fin, actions, {
+        surtitre: 'Compte épargne',
+        texteEnPlus: e.utilise > 0 ? `dont ${formaterMontantCourt(e.utilise)} déjà utilisés pour le projet` : null,
+        boutons: [
+          pilule('Verser', () => actions.ajouterEpargne('epargne', ID_COMPTE_EPARGNE)),
+          pilule('Retirer', () => actions.ajouterEpargne('retrait', ID_COMPTE_EPARGNE), 'verre'),
+        ],
+      }),
+      produitPea(donnees, resume, actions)),
+    section('Bon à savoir'),
+    info({
+      icone: 'cible',
+      gras: e.objectif ? `Objectif : ${formaterMontant(e.objectif)}.` : 'Fixe-toi un objectif.',
+      texte: e.objectif
+        ? `${e.texte}. Touche pour changer l’objectif ou le solde de départ.`
+        : 'Indique aussi ce que contenait déjà ton compte avant l’app (solde de départ).',
+      onclick: () => actions.modifierCompte(ID_COMPTE_EPARGNE),
+    }),
+    pea && infosPea(pea, resume, donnees.transactions, actions),
+    pea && evolutionPea(donnees, resume, actions),
+  );
+}
+
+// Cartes d'information du PEA : les 5 ans (avantage fiscal) et le dernier relevé
+function infosPea(pea, resume, transactions, actions) {
+  const avantage = pea.dateOuverture ? avantageFiscal(pea.dateOuverture, aujourdhui()) : null;
+  const enRetard = rappelNecessaire(pea.releves, aujourdhui());
+  const taux = ((pea.tauxFrais ?? TAUX_FRAIS_DEFAUT) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+  return [
+    info({
+      icone: 'bouclier',
+      gras: !avantage ? 'Indique la date d’ouverture de ton PEA.'
+        : avantage.acquis ? 'Ton PEA a plus de 5 ans.'
+          : `Ton PEA aura 5 ans le ${dateLongue(avantage.dateAcquisition)} ${avantage.dateAcquisition.slice(0, 4)}.`,
+      texte: `${avantage?.acquis ? 'Tes gains ne paient plus' : 'Après cette date, tes gains ne paient plus'} d’impôt sur le revenu (seulement les prélèvements sociaux). Frais de ${taux} % par versement.`,
+      onclick: actions.parametresPea,
+    }),
+    info({
+      icone: 'calendrier',
+      gras: resume.releve ? `Dernier relevé du PEA le ${dateLongue(resume.releve.date)}.` : 'Aucun relevé pour l’instant.',
+      texte: enRetard || !resume.releve
+        ? 'Fais le point : indique sa valeur actuelle pour suivre ta plus-value.'
+        : 'Fais le point chaque mois pour suivre sa valeur et ta plus-value.',
+      onclick: () => actions.ajouterReleve(),
+      secouer: enRetard,
+    }),
+  ];
+}
+
+// Évolution du PEA : le graphique (valeur et montant investi), puis la liste des relevés
+function evolutionPea(donnees, resume, actions) {
+  const pea = donnees.pea;
+  const serie = serieEvolution(pea, donnees.transactions, donnees.soldesInitiaux[pea.compteId] ?? 0);
+  const releves = trierReleves(pea.releves).reverse();
+  return [
+    section('Évolution du PEA'),
+    creer('div', { class: 'groupe groupe--rempli pea' },
+      serie.length >= 2
+        ? creerGraphiqueEvolution(serie, { formaterMontant: formaterMontantCourtArrondi, formaterDate: dateCourte })
+        : creer('p', { class: 'vide' }, 'Le graphique apparaîtra à partir de 2 relevés.')),
+    releves.length > 0 && [
+      section('Relevés'),
+      creer('div', { class: 'groupe' }, releves.map((r) => rang({
+        balise: 'button', classe: 'rang--lien rang--simple', attributs: { onclick: () => actions.modifierReleve(r) },
+        nom: `${dateLongue(r.date)} ${r.date.slice(0, 4)}`,
+        droite: creer('span', { class: 'rang__montant montant' }, formaterMontant(r.valeur)),
+        chevron: true,
+      }))),
+    ],
+  ];
+}
+
 /* ===================== Réglages ===================== */
 
-// Icône « corbeille » (tracés SVG)
-const TRACES_CORBEILLE = ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6', 'M10 11v6M14 11v6'];
+// Le logo de l'app (deux cartes sombres en relief), pour la fiche en haut des Réglages
+const LOGO_APP = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1c1c20"/><g transform="rotate(-12 32 32)"><rect x="12" y="16" width="38" height="24" rx="4" fill="#3a3a42"/><rect x="12" y="22" width="38" height="4" fill="#e48aae"/></g><g transform="rotate(-4 32 32)"><rect x="17" y="26" width="38" height="24" rx="4" fill="#0f0f12" stroke="#fff" stroke-opacity=".12"/><rect x="21" y="33" width="7" height="5" rx="1.2" fill="#d7b46a"/></g></svg>';
 
 // Texte d'utilisation d'une catégorie : « 12 transactions » ou « Pas encore utilisée »
 function texteUtilisation(utilisations) {
@@ -483,327 +749,178 @@ function texteUtilisation(utilisations) {
   return morceaux.join(' · ');
 }
 
-// Liste des catégories d'un type, avec bouton de suppression et bouton d'ajout
-function sectionCategories(titre, type, donnees, actions) {
-  // Le compte PEA se gère dans sa section de l'onglet Épargne
-  const categories = donnees.categories.filter((c) => c.type === type && c.id !== donnees.pea?.compteId);
+// Ligne « + Ajouter … » en bas d'une liste
+function rangAjout(texte, onclick) {
+  return creer('button', { type: 'button', class: 'rang rang--ajout', onclick },
+    creer('span', { class: 'pastille-m', 'aria-hidden': 'true' }, trait('plus')),
+    creer('span', { class: 'rang__corps' }, texte));
+}
+
+// Interrupteur iOS (bouton qui bascule) : une ligne entière, nom et explication à gauche
+function rangInterrupteur(nom, sous, actif, onclick) {
+  return creer('button', { type: 'button', class: 'rang rang--simple', role: 'switch', 'aria-checked': String(actif), onclick },
+    creer('span', { class: 'rang__corps' },
+      creer('span', { class: 'rang__textes' }, creer('span', { class: 'rang__nom' }, nom), creer('span', { class: 'rang__sous' }, sous)),
+      creer('span', { class: 'interrupteur-m', 'aria-hidden': 'true' })));
+}
+
+// Section « Apparence » : thème (sélecteur à curseur) et mode discret
+function sectionApparence(preferences, actions) {
   return [
-    creer('h2', { class: 'titre-section' }, titre),
-    creer('div', { class: 'carte carte--liste' },
-      creer('ul', { class: 'liste' }, categories.map((c) => creer('li', { class: 'ligne-reglage' },
-        badgeCategorie(c),
-        creer('span', { class: 'ligne-transaction__texte' },
-          creer('span', { class: 'ligne-transaction__nom' }, c.nom),
-          creer('span', { class: 'ligne-transaction__note' }, texteUtilisation(compterUtilisations(c.id, donnees))),
-          // Dépenses : les sous-catégories, et un lien pour les gérer
-          type === 'depense' && creer('button', { type: 'button', class: 'lien-sous', onclick: () => actions.gererSousCategories(c) },
-            c.sous?.length ? c.sous.map((s) => s.nom).join(' · ') : '+ Sous-catégories')),
-        creer('button', { type: 'button', class: 'bouton-icone bouton-icone--danger', 'aria-label': `Supprimer la catégorie ${c.nom}`, onclick: () => actions.supprimerCategorie(c) },
-          icone(...TRACES_CORBEILLE))))),
-      creer('div', { class: 'pied-liste' },
-        creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: () => actions.ajouterCategorie(type) },
-          type === 'epargne' ? '+ Ajouter un compte' : '+ Ajouter une catégorie'))),
+    section('Apparence'),
+    creer('div', { class: 'groupe groupe--rempli' },
+      creer('span', { class: 'etiquette' }, 'Thème'),
+      creer('div', { class: 'segmente segmente--curseur', role: 'radiogroup', 'aria-label': 'Thème' },
+        creer('span', { class: 'segmente__curseur', 'aria-hidden': 'true' }),
+        THEMES.map(([valeur, texte]) => creer('button', {
+          type: 'button', role: 'radio', 'aria-checked': String(preferences.theme === valeur), onclick: () => actions.changerTheme(valeur),
+        }, texte))),
+      rangInterrupteur('Masquer les montants', 'Mode discret : pratique dans le métro', preferences.discret, actions.basculerDiscret)),
+  ];
+}
+
+// Liste des catégories d'un type : touche une catégorie pour la gérer (sous-catégories, plafond, suppression)
+function sectionCategories(titre, type, donnees, actions) {
+  // Le compte PEA se gère dans l'onglet Épargne
+  const categories = donnees.categories.filter((c) => c.type === type && c.id !== donnees.pea?.compteId && c.type !== 'epargne');
+  return [
+    section(titre),
+    type === 'depense' && creer('p', { class: 'aide-section' }, 'Touche une catégorie pour gérer ses sous-catégories.'),
+    creer('div', { class: 'groupe' },
+      categories.map((c) => rang({
+        balise: 'button', classe: 'rang--lien', attributs: { onclick: () => actions.gererCategorie(c.id) },
+        icone: emojiRang(c, couleurCategorie(c)),
+        nom: c.nom,
+        sous: type === 'depense'
+          ? (c.sous?.length ? c.sous.map((s) => s.nom).join(' · ') : 'Pas de sous-catégorie')
+          : texteUtilisation(compterUtilisations(c.id, donnees)),
+        chevron: true,
+      })),
+      rangAjout('Ajouter une catégorie', () => actions.ajouterCategorie(type))),
   ];
 }
 
 // Liste des transactions mensuelles (modèles récurrents) avec bouton « Arrêter »
 function sectionRecurrentes(donnees, actions) {
   const categorie = indexerCategories(donnees.categories);
-  const contenu = donnees.recurrentes.length === 0
-    ? creer('p', { class: 'aide aide--carte' }, 'Coche « Chaque mois » en ajoutant une transaction (loyer, abonnement, bourse…) pour qu’elle soit ajoutée automatiquement.')
-    : creer('ul', { class: 'liste' }, donnees.recurrentes.map((r) => {
-      const c = categorie(r.categorieId);
-      return creer('li', { class: 'ligne-reglage' },
-        badgeCategorie(c),
-        creer('span', { class: 'ligne-transaction__texte' },
-          creer('span', { class: 'ligne-transaction__nom' }, r.note || c.nom),
-          creer('span', { class: 'ligne-transaction__note' },
-            `${formaterMontantSigne(r.montant, r.type)} · le ${r.jour === 1 ? '1er' : r.jour} du mois`)),
-        creer('button', { type: 'button', class: 'bouton bouton--secondaire', onclick: () => actions.arreterRecurrente(r) }, 'Arrêter'));
-    }));
   return [
-    creer('h2', { class: 'titre-section' }, 'Transactions mensuelles'),
-    creer('div', { class: 'carte carte--liste' }, contenu),
+    section('Transactions mensuelles'),
+    donnees.recurrentes.length === 0
+      ? creer('p', { class: 'aide-section' }, 'Coche « Chaque mois » en ajoutant une transaction (loyer, abonnement, bourse…) pour qu’elle soit ajoutée automatiquement.')
+      : creer('div', { class: 'groupe' }, donnees.recurrentes.map((r) => {
+        const c = categorie(r.categorieId);
+        const sous = trouverSousCategorie(c, r.sousCategorieId);
+        return rang({
+          icone: emojiRang(sous ?? c, couleurCategorie(c)),
+          nom: r.note || c.nom,
+          sous: `${formaterMontantSigne(r.montant, r.type)} · le ${r.jour === 1 ? '1er' : r.jour} du mois`,
+          droite: pilule('Arrêter', () => actions.arreterRecurrente(r), 'grise'),
+        });
+      })),
   ];
 }
 
 // Liste des débuts de mois indiqués (du plus récent au plus ancien), modifiables et supprimables
 function sectionDebutsMois(donnees, actions) {
   const entrees = Object.entries(donnees.debutsMois).sort(([a], [b]) => b.localeCompare(a));
-  const contenu = entrees.length === 0
-    ? creer('p', { class: 'aide aide--carte' }, 'Par défaut, un mois commence le 1er. Quand ta paye arrive en fin de mois, indique ce jour-là comme début du mois suivant.')
-    : creer('ul', { class: 'liste' }, entrees.map(([mois, date]) => creer('li', { class: 'ligne-reglage' },
-      creer('button', { type: 'button', class: 'ligne-reglage__principal', onclick: () => actions.modifierDebutMois(mois) },
-        creer('span', { class: 'ligne-transaction__nom' }, nomDuMois(mois)),
-        creer('span', { class: 'ligne-transaction__note' }, `commence le ${dateLongue(date)}`)),
-      creer('button', { type: 'button', class: 'bouton-icone bouton-icone--danger', 'aria-label': `Faire recommencer ${nomDuMois(mois)} le 1er`, onclick: () => actions.supprimerDebutMois(mois) },
-        icone(...TRACES_CORBEILLE)))));
   return [
-    creer('h2', { class: 'titre-section' }, 'Début des mois'),
-    creer('div', { class: 'carte carte--liste' },
-      contenu,
-      creer('div', { class: 'pied-liste' },
-        creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: actions.commencerMois },
-          '+ Nouveau début de mois'))),
+    section('Début des mois'),
+    entrees.length === 0 && creer('p', { class: 'aide-section' }, 'Par défaut, un mois commence le 1er. Quand ta paye arrive en fin de mois, indique ce jour-là comme début du mois suivant.'),
+    creer('div', { class: 'groupe' },
+      entrees.map(([mois, date]) => rang({
+        nom: nomDuMois(mois),
+        sous: `commence le ${dateLongue(date)}`,
+        droite: [
+          creer('button', { type: 'button', class: 'lien-m', onclick: () => actions.modifierDebutMois(mois) }, 'Modifier'),
+          creer('button', { type: 'button', class: 'corbeille', 'aria-label': `Faire recommencer ${nomDuMois(mois)} le 1er`, onclick: () => actions.supprimerDebutMois(mois) }, trait('corbeille')),
+        ],
+      })),
+      rangAjout('Nouveau début de mois', actions.commencerMois)),
   ];
 }
 
-// Boutons d'export, d'import et de remise à zéro
+// Sauvegarde : export, import et remise à zéro
 function sectionSauvegarde(actions) {
+  const ligne = (nom, sous, icone, onclick) => rang({
+    balise: 'button', classe: 'rang--lien', attributs: { onclick },
+    icone: creer('span', { class: 'pastille-m pastille-m--pleine', 'aria-hidden': 'true' }, trait(icone)),
+    nom, sous, chevron: true,
+  });
   return [
-    creer('h2', { class: 'titre-section' }, 'Sauvegarde'),
-    creer('div', { class: 'carte' },
-      creer('p', { class: 'aide aide--sous-champ' }, 'Tes données restent uniquement sur cet appareil. Exporte-les de temps en temps pour ne rien perdre.'),
-      creer('div', { class: 'actions-colonne' },
-        creer('button', { type: 'button', class: 'bouton bouton--plein', onclick: actions.exporterJSON }, 'Sauvegarder (JSON)'),
-        creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: actions.exporterCSV }, 'Exporter pour Excel (CSV)'),
-        creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: actions.importer }, 'Importer une sauvegarde'))),
-    creer('div', { class: 'carte' },
-      creer('button', { type: 'button', class: 'bouton bouton--contour-danger bouton--plein', onclick: actions.toutEffacer }, 'Effacer toutes les données')),
+    section('Sauvegarde'),
+    creer('p', { class: 'aide-section' }, 'Tes données restent uniquement sur cet appareil. Exporte-les de temps en temps pour ne rien perdre.'),
+    creer('div', { class: 'groupe' },
+      ligne('Sauvegarder', 'Fichier JSON, à réimporter plus tard', 'telecharger', actions.exporterJSON),
+      ligne('Exporter pour Excel', 'Fichier CSV', 'tableau', actions.exporterCSV),
+      ligne('Importer une sauvegarde', 'Remplace les données actuelles', 'importer', actions.importer)),
+    creer('div', { class: 'groupe groupe--espace' },
+      creer('button', { type: 'button', class: 'rang rang--danger', onclick: actions.toutEffacer },
+        creer('span', { class: 'rang__corps' }, 'Effacer toutes les données'))),
   ];
 }
 
-// Section « Apparence » : thème (Automatique / Clair / Sombre) et animation du fond
-function sectionApparence(preferences, actions) {
-  const option = ([valeur, texte]) => [
-    creer('input', {
-      type: 'radio', name: 'theme', id: `theme-${valeur}`, value: valeur,
-      checked: preferences.theme === valeur,
-      onchange: () => actions.changerTheme(valeur),
-    }),
-    creer('label', { for: `theme-${valeur}` }, texte),
-  ];
-  return [
-    creer('h2', { class: 'titre-section' }, 'Apparence'),
-    creer('div', { class: 'carte' },
-      creer('p', { class: 'aide aide--sous-champ' }, 'Thème'),
-      creer('div', { class: 'segment', role: 'radiogroup', 'aria-label': 'Thème' }, THEMES.map(option)),
-      creer('p', { class: 'aide' }, 'Le mode discret (masquer les montants) s’active avec l’œil, sur l’accueil.')),
-  ];
-}
-
-// Écran Réglages : apparence, catégories, transactions mensuelles, débuts de mois, sauvegarde
+// Écran Réglages : fiche de l'app, apparence, catégories, transactions mensuelles, débuts de mois, sauvegarde
 export function rendreReglages(conteneur, { donnees, preferences, actions }) {
   remplir(conteneur,
+    creer('article', { class: 'fiche' },
+      creer('span', { class: 'fiche__icone', 'aria-hidden': 'true' }, versElement(LOGO_APP)),
+      creer('span', { class: 'fiche__textes' },
+        creer('span', { class: 'fiche__nom' }, 'Mon Budget'),
+        creer('span', { class: 'fiche__sous' }, 'Aucun compte, aucun serveur : tout reste sur ton téléphone.')),
+      creer('span', { class: 'fiche__cadenas', 'aria-hidden': 'true' }, trait('cadenas'))),
     sectionApparence(preferences, actions),
     sectionCategories('Catégories de dépenses', 'depense', donnees, actions),
     sectionCategories('Catégories de revenus', 'revenu', donnees, actions),
     sectionRecurrentes(donnees, actions),
     sectionDebutsMois(donnees, actions),
     sectionSauvegarde(actions),
-    creer('p', { class: 'aide a-propos' }, 'Mon Budget · version 1.1', creer('br'), 'Aucun compte, aucun serveur : tout reste sur ton téléphone.'),
+    creer('p', { class: 'note-bas' }, 'Mon Budget · version 2.0'),
   );
 }
 
-/* ===================== Épargne ===================== */
+/* ===================== Feuille d'une catégorie (Réglages) ===================== */
 
-// Mouvement net d'un compte sur le mois : versements − retraits (hors frais).
-// Les achats payés avec l'épargne n'y comptent pas : ce sont des dépenses, pas des mouvements d'épargne
-function netDuMoisPour(duMois, compteId) {
-  let net = 0;
-  for (const t of duMois) {
-    if (t.categorieId !== compteId) continue;
-    if (t.type === 'epargne') net += t.montant;
-    if (t.type === 'retrait') net -= t.montant;
-  }
-  return net;
-}
-
-// Pastille du mois : « Novembre : +150,00 € » (verte), « −40,00 € » (rouge) ou « rien ce mois-ci » (neutre)
-function puceDuMois(mois, net) {
-  const nom = majuscule(nomDuMoisSeul(mois));
-  if (net === 0) return creer('span', { class: 'heros__puce heros__puce--neutre' }, `${nom} : aucun mouvement`);
-  return creer('span', { class: `heros__puce ${net < 0 ? 'heros__puce--negatif' : ''}` }, `${nom} : ${texteMontantSigne(net)}`);
-}
-
-// Carte « héros » du compte épargne : solde en grand, mouvement du mois, objectif, boutons rapides
-function carteCompteEpargne(compte, solde, soldeInitial, objectif, utilise, net, mois, actions) {
-  // Le bocal se remplit selon l'avancée vers l'objectif (vide s'il n'y en a pas)
-  const avance = Math.max(solde, 0) + utilise;
-  const remplissage = objectif ? Math.min(100, pourcentage(avance, objectif)) : 0;
-  const bocal = illustrationBocal('or', remplissage, objectif ? `de ${formaterMontantCourt(objectif)}` : 'sans objectif');
-  return creer('div', { class: 'carte carte-solde heros carte--illustree', style: touche('or') },
-    imageCarte(bocal),
-    creer('div', { class: 'heros__entete' },
-      creer('p', { class: 'carte-solde__label' }, 'Compte épargne'),
-      creer('button', { type: 'button', class: 'heros__lien', onclick: () => actions.modifierCompte(compte.id) }, 'Modifier')),
-    creer('p', { class: 'carte-solde__montant montant' }, montantAvecCentimes(formaterMontant(solde))),
-    creer('div', { class: 'heros__mois' }, puceDuMois(mois, net)),
-    objectif
-      ? creer('div', { class: 'heros__objectif' }, blocObjectif(solde, objectif, utilise, 'var(--heros-texte)', compte.nom))
-      : creer('button', { type: 'button', class: 'heros__lien heros__lien--bloc', onclick: () => actions.modifierCompte(compte.id) },
-        soldeInitial ? '+ Fixer un objectif' : '+ Indiquer le solde actuel et un objectif'),
-    creer('div', { class: 'heros__actions' },
-      pilule('Verser', () => actions.ajouterEpargne('epargne', compte.id)),
-      pilule('Retirer', () => actions.ajouterEpargne('retrait', compte.id), true)),
-  );
-}
-
-// Bloc objectif d'un compte : barre de progression + « 57 % de 3 000 € · reste 1 300 € ».
-// utilise : ce qui a déjà été dépensé pour le projet avec ce compte (ex. le casque) : ça compte comme avancé
-function blocObjectif(solde, objectif, utilise, couleur, nom) {
-  const deCote = Math.max(solde, 0);
-  const avance = deCote + utilise;
-  const atteint = avance >= objectif;
-  const pourcent = pourcentage(avance, objectif);
-  return creer('span', { class: 'objectif' },
-    creerBarreObjectif(utilise / objectif, deCote / objectif, couleur, `${nom} : ${pourcent} % de l’objectif`),
-    creer('span', { class: 'objectif__pied' },
-      creer('span', {}, `${pourcent} % de ${formaterMontantCourt(objectif)}`),
-      creer('span', { class: 'montant' }, atteint ? 'Objectif atteint 🎉' : `Reste ${formaterMontantCourt(objectif - avance)}`)),
-    // Légende, seulement s'il y a déjà eu des dépenses pour le projet
-    utilise > 0 && creer('span', { class: 'objectif__legende' },
-      creer('span', { class: 'objectif__point' }), `${formaterMontantCourt(deCote)} de côté`,
-      creer('span', { class: 'objectif__point objectif__point--utilise' }), `${formaterMontantCourt(utilise)} déjà utilisés`));
-}
-
-// Écran Épargne : deux cartes séparées, le compte épargne puis le PEA (ce ne sont pas les mêmes placements)
-export function rendreEpargne(conteneur, { donnees, mois, actions }) {
-  const fin = finPeriode(mois, donnees.debutsMois);
-  const soldes = calculerSoldesEpargne(donnees.transactions, { dateLimite: fin, soldesInitiaux: donnees.soldesInitiaux });
-  const pea = donnees.pea;
-  const compte = donnees.categories.find((c) => c.id === ID_COMPTE_EPARGNE);
-  const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
-  const resume = pea ? resumerPea(pea, donnees.transactions, donnees.soldesInitiaux[pea.compteId] ?? 0, fin) : null;
-  remplir(conteneur,
-    carteCompteEpargne(compte, soldes.get(ID_COMPTE_EPARGNE) ?? 0, donnees.soldesInitiaux[ID_COMPTE_EPARGNE],
-      donnees.objectifs[ID_COMPTE_EPARGNE], calculerUtilise(donnees.transactions, ID_COMPTE_EPARGNE, fin), netDuMoisPour(duMois, ID_COMPTE_EPARGNE), mois, actions),
-    sectionPea(donnees, resume, netDuMoisPour(duMois, pea?.compteId), actions),
-  );
-}
-
-/* ===================== Section PEA ===================== */
-
-// « +240,00 € » ou « −150,00 € »
-function texteMontantSigne(centimes) {
-  return (centimes >= 0 ? '+' : '−') + formaterMontant(Math.abs(centimes));
-}
-
-// Pourcentage en dixièmes : 76 → « +7,6 % »
-function textePourcentDixiemes(pourMille) {
-  const valeur = (Math.abs(pourMille) / 10).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `${pourMille >= 0 ? '+' : '−'}${valeur} %`;
-}
-
-// Durée en mois lisible : 29 → « 2 ans et 5 mois »
-function texteDuree(mois) {
-  const annees = Math.floor(mois / 12);
-  const reste = mois % 12;
-  const morceaux = [];
-  if (annees > 0) morceaux.push(`${annees} an${annees > 1 ? 's' : ''}`);
-  if (reste > 0) morceaux.push(`${reste} mois`);
-  return morceaux.join(' et ') || 'moins d’un mois';
-}
-
-// Ligne « avantage fiscal » : compte à rebours des 5 ans, ou avantage acquis
-function ligneAvantageFiscal(dateOuverture) {
-  if (!dateOuverture) return null;
-  const avantage = avantageFiscal(dateOuverture, aujourdhui());
-  return creer('p', { class: `pea__fiscal ${avantage.acquis ? 'pea__fiscal--acquis' : ''}` },
-    avantage.acquis
-      ? `✓ Plus de 5 ans : avantage fiscal acquis depuis le ${dateLongue(avantage.dateAcquisition)}`
-      : `⏳ Avantage fiscal dans ${texteDuree(avantage.moisRestants)} (${dateLongue(avantage.dateAcquisition)} ${avantage.dateAcquisition.slice(0, 4)})`);
-}
-
-// Mention du dernier relevé, mise en avant s'il faut refaire le point
-function ligneDernierReleve(pea, resume) {
-  const enRetard = rappelNecessaire(pea.releves, aujourdhui());
-  if (!resume.releve) {
-    return creer('p', { class: 'pea__rappel pea__rappel--actif' }, 'Aucun relevé : indique la valeur actuelle de ton PEA pour voir sa plus-value.');
-  }
-  const jours = ecartJours(resume.releve.date, aujourdhui());
-  return creer('p', { class: `pea__rappel ${enRetard ? 'pea__rappel--actif' : ''}` },
-    enRetard
-      ? `Fais le point : dernier relevé il y a ${jours} jours (${dateLongue(resume.releve.date)}).`
-      : `Dernier relevé le ${dateLongue(resume.releve.date)}${resume.valeur !== resume.releve.valeur ? ' (valeur estimée avec tes versements et retraits depuis)' : ''}.`);
-}
-
-// Frais de versement : taux appliqué et total déjà payé
-function ligneFrais(pea, transactions) {
-  const taux = ((pea.tauxFrais ?? TAUX_FRAIS_DEFAUT) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
-  const paye = totalFrais(transactions, pea.compteId);
-  return creer('p', { class: 'pea__fiscal' },
-    `Frais de ${taux} % sur chaque versement${paye > 0 ? ` · ${formaterMontant(paye)} payés au total` : ''}`);
-}
-
-// Historique des relevés, repliable (balise <details> native)
-function historiqueReleves(pea, actions) {
-  const releves = trierReleves(pea.releves).reverse();
-  if (releves.length === 0) return null;
-  return creer('details', { class: 'pea__historique' },
-    creer('summary', {}, `Historique des relevés (${releves.length})`),
-    creer('ul', { class: 'liste' }, releves.map((r) => creer('li', {},
-      creer('button', { type: 'button', class: 'ligne-releve', onclick: () => actions.modifierReleve(r) },
-        creer('span', {}, dateLongue(r.date), ' ', r.date.slice(0, 4)),
-        creer('strong', { class: 'montant' }, formaterMontant(r.valeur)))))));
-}
-
-// Texte court de l'avantage fiscal, pour la carte : « avr. 2029 » (date des 5 ans) ou « Acquis ✓ »
-function texteFiscalCourt(dateOuverture) {
-  if (!dateOuverture) return '—';
-  const avantage = avantageFiscal(dateOuverture, aujourdhui());
-  if (avantage.acquis) return 'Acquis ✓';
-  // « avr. 2029 » : la date où les 5 ans seront atteints
-  const [annee, mois] = avantage.dateAcquisition.split('-');
-  return `${new Date(Number(annee), Number(mois) - 1, 1).toLocaleDateString('fr-FR', { month: 'short' })} ${annee}`;
-}
-
-// Carte « héros » du PEA : valeur en grand, plus-value en pastille, investi / frais / fiscalité
-function cartePea(pea, resume, transactions, actions) {
-  const pv = resume.plusValue;
-  const valeur = resume.valeur ?? resume.investi;
-  const pastille = pv
-    ? creer('span', { class: `heros__puce ${pv.montant < 0 ? 'heros__puce--negatif' : ''}` },
-      `${pv.montant < 0 ? 'Moins' : 'Plus'}-value : ${texteMontantSigne(pv.montant)}`,
-      pv.pourMille !== null && pv.pourMille !== undefined ? ` (${textePourcentDixiemes(pv.pourMille)})` : '')
-    : creer('span', { class: 'heros__puce heros__puce--neutre' }, 'Fais un premier relevé');
-  const total = (libelle, texte) => creer('div', { class: 'heros__total' },
-    creer('span', { class: 'heros__total-label' }, libelle),
-    creer('span', { class: 'heros__total-montant montant' }, texte));
-  const pastilleCourbe = pv?.pourMille !== null && pv?.pourMille !== undefined ? textePourcentDixiemes(pv.pourMille) : '';
-  return creer('div', { class: 'carte carte-solde heros carte--illustree', style: touche('violet') },
-    imageCarte(illustrationCourbe('violet', pastilleCourbe)),
-    creer('div', { class: 'heros__entete' },
-      creer('p', { class: 'carte-solde__label' }, `PEA${resume.valeur !== null && resume.releve && resume.valeur !== resume.releve.valeur ? ' · valeur estimée' : ''}`),
-      creer('button', { type: 'button', class: 'heros__lien', onclick: actions.parametresPea }, 'Paramètres')),
-    creer('p', { class: 'carte-solde__montant montant' }, montantAvecCentimes(formaterMontant(valeur))),
-    creer('div', { class: 'heros__mois' }, pastille),
-    creer('div', { class: 'heros__totaux' },
-      total('Investi', formaterMontantCourtArrondi(resume.investi)),
-      total('Frais payés', formaterMontantCourtArrondi(totalFrais(transactions, pea.compteId))),
-      total('5 ans le', texteFiscalCourt(pea.dateOuverture))),
-    creer('div', { class: 'heros__actions' },
-      pilule('Faire le point', () => actions.ajouterReleve()),
-      pilule('Verser', () => actions.ajouterEpargne('epargne', pea.compteId), true)),
-  );
-}
-
-// Section PEA : la carte héros, puis une carte de détails (relevé, graphique, historique)
-function sectionPea(donnees, resume, net, actions) {
-  const pea = donnees.pea;
-  if (!pea) {
-    return creer('div', { class: 'carte carte-nouveau-mois' },
-      creer('p', {}, creer('strong', {}, '📈 Suis ton PEA'), creer('br'),
-        creer('span', { class: 'aide' }, 'Relève sa valeur chaque mois pour voir ta plus-value et son évolution.')),
-      creer('button', { type: 'button', class: 'bouton bouton--secondaire bouton--plein', onclick: actions.parametresPea }, 'Ajouter mon PEA'));
-  }
-  const serie = serieEvolution(pea, donnees.transactions, donnees.soldesInitiaux[pea.compteId] ?? 0);
+// Contenu de la feuille d'une catégorie : son icône et son nom, son plafond, ses sous-catégories, la suppression
+export function contenuCategorie(categorieId, { donnees, actions }) {
+  const c = donnees.categories.find((x) => x.id === categorieId);
+  if (!c) return creer('p', { class: 'vide' }, 'Cette catégorie n’existe plus.');
+  const couleur = couleurCategorie(c);
+  const depense = c.type === 'depense';
+  // Ajout d'une sous-catégorie : la ligne « + Ajouter » devient un champ (Entrée ou « Ajouter » pour valider)
+  const ajout = rangAjout('Ajouter une sous-catégorie', () => {
+    const champ = creer('input', { class: 'rang__champ rang__champ--gauche', maxlength: 24, placeholder: 'Nom de la sous-catégorie', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Nom de la nouvelle sous-catégorie' });
+    const valider = () => { if (champ.value.trim()) actions.ajouterSousCategorie(c.id, champ.value.trim()); };
+    champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); valider(); } });
+    ajout.replaceWith(creer('div', { class: 'rang rang--ajout' },
+      creer('span', { class: 'pastille-m', 'aria-hidden': 'true' }, trait('plus')),
+      creer('span', { class: 'rang__corps' }, champ, pilule('Ajouter', valider))));
+    champ.focus();
+  });
   return [
-    cartePea(pea, resume, donnees.transactions, actions),
-    creer('div', { class: 'carte pea' },
-      creer('h2', { class: 'carte__titre' }, 'Évolution'),
-      serie.length >= 2
-        ? creerGraphiqueEvolution(serie, { formaterMontant: formaterMontantCourtArrondi, formaterDate: dateCourte })
-        : creer('p', { class: 'aide' }, 'Le graphique d’évolution apparaîtra à partir de 2 relevés.'),
-      ligneDernierReleve(pea, resume),
-      net > 0 && creer('p', { class: 'aide' }, `${formaterMontant(net)} versés ce mois-ci`),
-      ligneAvantageFiscal(pea.dateOuverture),
-      ligneFrais(pea, donnees.transactions),
-      historiqueReleves(pea, actions)),
+    creer('div', { class: 'apercu' },
+      creer('span', { class: 'apercu__icone', style: `--c: ${couleur}`, 'aria-hidden': 'true' }, iconeDeCategorie(c, 64)),
+      creer('span', { class: 'champ-m' }, c.nom)),
+    depense && creer('div', { class: 'groupe groupe--feuille' },
+      rang({
+        balise: 'button', classe: 'rang--simple rang--lien', attributs: { onclick: () => actions.modifierBudget(c.id) },
+        nom: 'Plafond mensuel',
+        droite: creer('span', { class: 'rang__valeur montant' }, donnees.budgets[c.id] ? formaterMontant(donnees.budgets[c.id]) : 'Aucun'),
+        chevron: true,
+      })),
+    depense && [
+      creer('h3', { class: 'feuille__section' }, 'Sous-catégories'),
+      creer('div', { class: 'groupe groupe--feuille' },
+        (c.sous ?? []).map((s) => rang({
+          icone: emojiRang(s, couleur),
+          nom: s.nom,
+          droite: creer('button', { type: 'button', class: 'corbeille', 'aria-label': `Supprimer la sous-catégorie ${s.nom}`, onclick: () => actions.supprimerSousCategorie(c, s) }, trait('corbeille')),
+        })),
+        ajout),
+      creer('p', { class: 'feuille__aide' }, `Facultatives : à la saisie, tu peux t’arrêter à « ${c.nom} ». Le plafond compte tout ensemble.`),
+    ],
+    creer('p', { class: 'feuille__aide' }, texteUtilisation(compterUtilisations(c.id, donnees))),
+    creer('div', { class: 'groupe groupe--feuille' },
+      creer('button', { type: 'button', class: 'rang rang--danger', onclick: () => actions.supprimerCategorie(c) },
+        creer('span', { class: 'rang__corps' }, 'Supprimer la catégorie'))),
   ];
-}
-
-// Montant arrondi à l'euro pour les échelles du graphique : 324 050 → « 3 241 € »
-function formaterMontantCourtArrondi(centimes) {
-  return formaterMontantCourt(Math.round(centimes / 100) * 100);
 }

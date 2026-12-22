@@ -7,23 +7,23 @@
 // L'écran est donc toujours le reflet exact des données enregistrées.
 
 import * as store from './store.js';
-import { aujourdhui, moisDe, decalerMois, nomDuMois, nomDuMoisSeul, libelleJour, dateCourte, dateLongue } from './dates.js';
-import { moisBudgetaire, debutPeriode, finPeriode, estPeriodeDecalee, moisCommencantLe } from './periodes.js';
+import { aujourdhui, moisDe, decalerMois, nomDuMois, nomDuMoisSeul, libelleJour, dateLongue } from './dates.js';
+import { moisBudgetaire, moisCommencantLe } from './periodes.js';
 import {
   genererOccurrences, transactionsDuMois, calculerTotaux, calculerTotalParCategorie, compterUtilisations, choisirCouleur,
   calculerSoldesEpargne,
 } from './calculs.js';
 import { formaterMontant, formaterMontantSigne, definirMasquage } from './money.js';
 import { lirePreferences, enregistrerPreference, appliquerPreferences, suivreThemeSysteme } from './preferences.js';
-import { afficherToast, informer, demanderConfirmation, fermerFeuille } from './ui.js';
-import { ouvrirFormulaireSousCategories,
+import { afficherToast, informer, demanderConfirmation, fermerFeuille, ouvrirFeuille } from './ui.js';
+import {
   ouvrirFormulaireTransaction, ouvrirFormulaireMontantCible, ouvrirFormulaireCategorie, ouvrirFormulaireCompte,
   ouvrirFormulaireDebutMois, ouvrirFormulaireReleve, ouvrirFormulaireParametresPea,
 } from './formulaire.js';
 import { calculerValeurEstimee, trierReleves, fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
-import { montantAvecCentimes, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
+import { nomMoisPuce, montantAvecCentimes, contenuDetail, contenuCategorie, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
 import { genererJSON, genererCSV, telecharger, nomFichier, validerImport } from './io.js';
-import { brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois } from './animations.js';
+import { brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois, placerCurseurs, animerBarres, animerFeuille } from './animations.js';
 import { animerIllustrations } from './illustrations.js';
 
 // État de l'interface (les données elles-mêmes viennent toujours de store.js)
@@ -63,26 +63,23 @@ async function rafraichir() {
 
 /* ===================== Affichage ===================== */
 
-// Met à jour l'en-tête : nom du mois et bouton « Revenir à ce mois-ci »
+// Titre de chaque écran (sur l'accueil, c'est le mois affiché)
+const TITRES = { historique: 'Historique', epargne: 'Épargne', budgets: 'Budgets', reglages: 'Réglages' };
+
+// Met à jour le grand titre (et sa version réduite, qui apparaît quand on fait défiler)
 function rendreEnTete() {
-  // L'année en petit au-dessus, le mois en grand
-  const [annee] = etat.mois.split('-');
-  const nomMois = nomDuMois(etat.mois).replace(` ${annee}`, '');
-  const annee_ = document.createElement('span');
-  annee_.className = 'nav-mois__annee';
-  annee_.textContent = annee;
-  document.getElementById('titre-mois').replaceChildren(annee_, nomMois);
-  document.getElementById('mois-actuel').hidden = etat.mois === moisCourant();
-  // Si le mois ne correspond pas au calendrier, on affiche ses vraies dates : « 28 sept. – 28 oct. »
-  const debuts = etat.donnees.debutsMois;
-  const periode = document.getElementById('periode-mois');
-  periode.hidden = !estPeriodeDecalee(etat.mois, debuts);
-  periode.textContent = `${dateCourte(debutPeriode(etat.mois, debuts))} – ${dateCourte(finPeriode(etat.mois, debuts))}`;
-  const surReglages = etat.ecran === 'reglages';
-  document.getElementById('nav-mois').hidden = surReglages;
-  document.getElementById('titre-reglages').hidden = !surReglages;
+  const titre = TITRES[etat.ecran] ?? nomMoisPuce(etat.mois, moisCourant());
+  document.getElementById('grand-titre').textContent = titre;
+  document.getElementById('barre-titre').textContent = titre;
   // La roue reste « enfoncée » sur l'écran Réglages : un second appui ramène à l'accueil
-  document.getElementById('bouton-reglages').setAttribute('aria-pressed', String(surReglages));
+  document.getElementById('bouton-reglages').setAttribute('aria-pressed', String(etat.ecran === 'reglages'));
+}
+
+// Quand le grand titre sort de l'écran, la barre du haut (titre en petit, centré) apparaît en fondu
+function suivreDefilement() {
+  const mettreAJour = () => document.body.classList.toggle('defile', window.scrollY > 44);
+  window.addEventListener('scroll', mettreAJour, { passive: true });
+  mettreAJour();
 }
 
 // Fonctions de rendu de chaque écran
@@ -108,10 +105,11 @@ function rendre() {
     preferences: etat.preferences,
     actions,
   });
-  animerEcran(conteneur);
+  // L'écran est montré AVANT les animations : un élément caché n'a pas de taille (curseurs des puces)
   document.querySelectorAll('.ecran').forEach((ecran) => {
     ecran.hidden = ecran.dataset.ecran !== etat.ecran;
   });
+  animerEcran(conteneur);
   document.querySelectorAll('.onglet').forEach((onglet) => {
     if (onglet.dataset.cible === etat.ecran) onglet.setAttribute('aria-current', 'page');
     else onglet.removeAttribute('aria-current');
@@ -131,8 +129,10 @@ const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 // l'aiguille du cadran et les pièces du bocal se mettent en mouvement
 function animerEcran(conteneur) {
   animerIllustrations(conteneur);
+  placerCurseurs(conteneur);
+  animerBarres(conteneur);
   // Seul le solde de l'accueil porte « data-valeur » : c'est lui qui défile
-  const montant = conteneur.querySelector('.carte-solde__montant[data-valeur]');
+  const montant = conteneur.querySelector('.vitrine__montant[data-valeur]');
   const cible = montant ? Number(montant.dataset.valeur) : null;
   if (mouvementReduit.matches) {
     soldeAffiche = cible;
@@ -601,33 +601,51 @@ async function supprimerCategorie(categorie) {
   }
 }
 
-// Gère les sous-catégories d'une catégorie de dépense (feuille qui reste ouverte)
-function gererSousCategories(categorie) {
-  const listeAJour = () => etat.donnees.categories.find((c) => c.id === categorie.id)?.sous ?? [];
-  ouvrirFormulaireSousCategories({
-    categorie: { ...categorie, sous: [...(categorie.sous ?? [])] },
-    surAjouter: async (nom) => {
-      // L'icône reprend celle de la catégorie (on peut toujours la reconnaître dans la liste)
-      const ok = await executer(() => store.ajouterSousCategorie(categorie.id, { nom, emoji: categorie.emoji }));
-      if (!ok) return false;
-      await rafraichir();
-      return listeAJour();
-    },
-    surSupprimer: async (sous) => {
-      const nombre = etat.donnees.transactions.filter((t) => t.sousCategorieId === sous.id).length;
-      const ok = await demanderConfirmation({
-        titre: `Supprimer « ${sous.nom} » ?`,
-        message: nombre > 0
-          ? `Ses ${nombre} dépense${nombre > 1 ? 's' : ''} resteront dans « ${categorie.nom} », sans sous-catégorie.`
-          : `Elle sera retirée de « ${categorie.nom} ».`,
-        libelleValider: 'Supprimer',
-        danger: true,
-      });
-      if (!ok || !(await executer(() => store.supprimerSousCategorie(categorie.id, sous.id)))) return false;
-      await rafraichir();
-      return listeAJour();
-    },
+/* ===================== Feuilles de détail et de catégorie ===================== */
+
+// Ouvre (ou redessine) la feuille de détail : cle = 'budget' (budget du mois) ou l'id d'une catégorie
+function voirDetail(cle) {
+  const titre = cle === 'budget' ? 'Budget du mois' : (etat.donnees.categories.find((c) => c.id === cle)?.nom ?? 'Catégorie');
+  const corps = ouvrirFeuille(titre, contenuDetail(cle, { donnees: etat.donnees, mois: etat.mois, actions }), { classe: 'feuille--detail' });
+  animerFeuille(corps);
+}
+
+// Ouvre (ou redessine) la feuille d'une catégorie (Réglages) : plafond, sous-catégories, suppression
+function gererCategorie(categorieId) {
+  const categorie = etat.donnees.categories.find((c) => c.id === categorieId);
+  const corps = ouvrirFeuille(categorie?.nom ?? 'Catégorie', contenuCategorie(categorieId, { donnees: etat.donnees, actions }), { classe: 'feuille--detail' });
+  animerFeuille(corps);
+}
+
+// Ajoute une sous-catégorie (son icône reprend celle de la catégorie) ; la feuille reste ouverte
+async function ajouterSousCategorie(categorieId, nom) {
+  const categorie = etat.donnees.categories.find((c) => c.id === categorieId);
+  if ((categorie.sous ?? []).some((s) => s.nom.toLocaleLowerCase('fr') === nom.toLocaleLowerCase('fr'))) {
+    afficherToast(`« ${nom} » existe déjà`);
+    return;
+  }
+  if (await executer(() => store.ajouterSousCategorie(categorieId, { nom, emoji: categorie.emoji }))) {
+    afficherToast('Sous-catégorie ajoutée', { coche: true });
+    await rafraichir();
+    gererCategorie(categorieId);
+  }
+}
+
+// Supprime une sous-catégorie : ses dépenses restent dans la catégorie (sans sous-catégorie)
+async function supprimerSousCategorie(categorie, sous) {
+  const nombre = etat.donnees.transactions.filter((t) => t.sousCategorieId === sous.id).length;
+  const ok = await demanderConfirmation({
+    titre: `Supprimer « ${sous.nom} » ?`,
+    message: nombre > 0
+      ? `Ses ${nombre} dépense${nombre > 1 ? 's' : ''} resteront dans « ${categorie.nom} », sans sous-catégorie.`
+      : `Elle sera retirée de « ${categorie.nom} ».`,
+    libelleValider: 'Supprimer',
+    danger: true,
   });
+  if (ok && await executer(() => store.supprimerSousCategorie(categorie.id, sous.id))) {
+    await rafraichir();
+    gererCategorie(categorie.id);
+  }
 }
 
 // Arrête une transaction mensuelle (les transactions déjà créées restent)
@@ -733,6 +751,7 @@ async function toutEffacer() {
 
 // Les écrans n'appellent jamais store.js directement : ils passent par ces fonctions
 const actions = {
+  allerAuMois,
   modifierTransaction: ouvrirModification,
   supprimerTransaction: supprimerAvecAnnulation,
   modifierBudget: ouvrirBudget,
@@ -746,7 +765,10 @@ const actions = {
   supprimerDebutMois,
   ajouterCategorie: ouvrirAjoutCategorie,
   supprimerCategorie,
-  gererSousCategories,
+  voirDetail,
+  gererCategorie,
+  ajouterSousCategorie,
+  supprimerSousCategorie,
   arreterRecurrente,
   exporterJSON,
   exporterCSV,
@@ -754,6 +776,7 @@ const actions = {
   toutEffacer,
   // Depuis l'accueil : ouvre l'Historique du mois affiché, filtré sur une catégorie (sans recherche en cours)
   voirCategorie(categorieId) {
+    fermerFeuille();
     etat.filtre = categorieId;
     etat.recherche = '';
     changerEcran('historique');
@@ -796,7 +819,13 @@ function changerEcran(nomEcran) {
 
 // Avance ou recule d'un mois (n = 1 ou -1), ou revient au mois actuel (n = 0)
 function changerMois(n) {
-  etat.mois = n === 0 ? moisCourant() : decalerMois(etat.mois, n);
+  allerAuMois(n === 0 ? moisCourant() : decalerMois(etat.mois, n));
+}
+
+// Affiche un mois précis (« AAAA-MM »), choisi avec les puces des mois
+function allerAuMois(mois) {
+  if (mois === etat.mois) return;
+  etat.mois = mois;
   etat.filtre = null;
   entreePrevue = true;
   rendre();
@@ -808,9 +837,6 @@ function brancherEvenements() {
     const onglet = evenement.target.closest('.onglet');
     if (onglet) changerEcran(onglet.dataset.cible);
   });
-  document.getElementById('mois-precedent').addEventListener('click', () => changerMois(-1));
-  document.getElementById('mois-suivant').addEventListener('click', () => changerMois(1));
-  document.getElementById('mois-actuel').addEventListener('click', () => changerMois(0));
   document.getElementById('bouton-reglages').addEventListener('click', () => changerEcran(etat.ecran === 'reglages' ? 'accueil' : 'reglages'));
   // Sur l'écran Épargne, le « + » propose directement de mettre de l'argent de côté
   document.getElementById('bouton-ajouter').addEventListener('click', () => ouvrirAjout(etat.ecran === 'epargne' ? 'epargne' : 'depense'));
@@ -845,6 +871,7 @@ async function demarrer() {
   bloquerZoom();
   brancherAppuis();
   brancherInclinaison();
+  suivreDefilement();
   // Glisser la carte du solde sur le côté change de mois (vers la gauche : le mois suivant)
   brancherGlisserMois((sens) => changerMois(sens));
   appliquerPreferences(etat.preferences);
