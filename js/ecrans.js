@@ -493,12 +493,6 @@ function sectionApparence(preferences, actions) {
     creer('div', { class: 'carte' },
       creer('p', { class: 'aide aide--sous-champ' }, 'Thème'),
       creer('div', { class: 'segment', role: 'radiogroup', 'aria-label': 'Thème' }, THEMES.map(option)),
-      creer('label', { class: 'interrupteur' },
-        creer('span', {}, 'Animer le fond'),
-        creer('input', {
-          type: 'checkbox', role: 'switch', checked: preferences.fondAnime,
-          onchange: (evenement) => actions.basculerFondAnime(evenement.target.checked),
-        })),
       creer('p', { class: 'aide' }, 'Le mode discret (masquer les montants) s’active avec l’œil, sur l’accueil.')),
   ];
 }

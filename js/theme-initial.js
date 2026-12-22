@@ -12,5 +12,4 @@
   var sombre = preferences.theme === 'sombre'
     || (preferences.theme !== 'clair' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   racine.dataset.theme = sombre ? 'dark' : 'light';
-  if (preferences.fondAnime === false) racine.dataset.fondFixe = '';
 })();

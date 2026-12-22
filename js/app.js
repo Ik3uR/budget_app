@@ -23,6 +23,7 @@ import {
 import { calculerValeurEstimee, trierReleves, fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { montantAvecCentimes, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
 import { genererJSON, genererCSV, telecharger, nomFichier, validerImport } from './io.js';
+import { brancherAppuis, placerGoutte } from './animations.js';
 
 // État de l'interface (les données elles-mêmes viennent toujours de store.js)
 const etat = {
@@ -114,21 +115,7 @@ function rendre() {
     if (onglet.dataset.cible === etat.ecran) onglet.setAttribute('aria-current', 'page');
     else onglet.removeAttribute('aria-current');
   });
-  synchroniserCouleurs();
-}
-
-// Animations de couleur qui doivent avancer ensemble : le fond (ambiance), l'onglet actif (touche-…)
-// et les pistes des jauges (piste-…). Voir css, sections 22.3 et 22.16.
-const ANIMATIONS_DE_COULEUR = /^(ambiance$|touche-|piste-)/;
-
-// Une animation CSS démarre quand son élément apparaît. Or les jauges et l'onglet actif sont recréés
-// à chaque affichage : sans ce recalage, ils repartiraient du rose pendant que le fond continue son cycle.
-// On les cale toutes sur la même origine : startTime = 0, c'est-à-dire l'ouverture de la page.
-function synchroniserCouleurs() {
-  if (typeof document.getAnimations !== 'function') return; // navigateur trop ancien : tant pis, rien ne casse
-  for (const animation of document.getAnimations()) {
-    if (ANIMATIONS_DE_COULEUR.test(animation.animationName ?? '')) animation.startTime = 0;
-  }
+  placerGoutte();
 }
 
 /* ===================== Animations de l'accueil ===================== */
@@ -751,9 +738,6 @@ const actions = {
   changerTheme(theme) {
     changerPreference('theme', theme);
   },
-  basculerFondAnime(actif) {
-    changerPreference('fondAnime', actif);
-  },
 };
 
 // Enregistre une préférence d'affichage, l'applique, puis redessine
@@ -823,11 +807,11 @@ function bloquerZoom() {
 // Lance l'application
 async function demarrer() {
   bloquerZoom();
+  brancherAppuis();
   appliquerPreferences(etat.preferences);
   definirMasquage(etat.preferences.discret);
   // En mode « Automatique », le thème suit le téléphone en direct
-  // Le téléphone change de thème : les animations clair/sombre sont remplacées, on les recale sur le fond
-  suivreThemeSysteme(() => { appliquerPreferences(etat.preferences); synchroniserCouleurs(); });
+  suivreThemeSysteme(() => appliquerPreferences(etat.preferences));
   brancherEvenements();
   surRetourDansApp();
   await executer(appliquerRecurrences);

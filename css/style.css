@@ -1341,17 +1341,8 @@ svg {
    pour qu'on voie d'un coup d'œil ce qui donne son style actuel à l'app.
    ========================================================================== */
 
-/* ----- 22.1 Police DM Sans (fichier intégré : fonctionne hors ligne, licence OFL dans fonts/) ----- */
-@font-face {
-  font-family: 'DM Sans';
-  src: url('../fonts/dm-sans.woff2') format('woff2');
-  font-weight: 100 1000;
-  font-display: swap; /* le texte s'affiche tout de suite avec la police système, puis bascule */
-}
-
 /* ----- 22.2 Variables ----- */
 :root {
-  --police: 'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --rayon: 22px;
   --rayon-petit: 14px;
   --fond: #f1f1ee;
@@ -1390,123 +1381,6 @@ body {
   padding-bottom: calc(96px + env(safe-area-inset-bottom) + 24px);
 }
 body, button, input, select, textarea { font-family: var(--police); }
-
-/* ----- 22.3 Fond « vivant » aux couleurs du logo ----- */
-/* Cinq calques fixes derrière l'app, un par couleur du logo (rose, violet, bleu, lagon, or), chacun avec
-   ses halos flous. Ils se relaient en fondu sur un cycle de 2 min 30 (30 s par couleur, dont ~9 s de fondu).
-   On n'anime QUE leur opacité et leur position (transform) : c'est la carte graphique qui fait le travail,
-   ça ne coûte presque rien en batterie. Les calques sont plus grands que l'écran (inset: -25 %) pour pouvoir
-   dériver sans laisser apparaître de bord. Le HTML est dans index.html (<div class="ambiance">). */
-.ambiance {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: var(--fond);
-}
-.ambiance__couche {
-  position: absolute;
-  inset: -25%;
-  opacity: 0;
-}
-/* Chaque calque est visible 1/5 du cycle : opaque de 0 à 14 %, effacé à 20 %, puis revient en fondu à la fin.
-   Les calques sont décalés (animation-delay négatif) pour se suivre : rose → violet → bleu → lagon → or. */
-@keyframes ambiance { 0%, 14% { opacity: 1; } 20%, 94% { opacity: 0; } 100% { opacity: 1; } }
-.ambiance__couche--rose {
-  animation: ambiance 150s linear infinite, derive-a 9s ease-in-out infinite alternate;
-  animation-delay: -0s, -0s;
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(255, 156, 196, 0.62), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(255, 156, 196, 0.42), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(255, 156, 196, 0.35), transparent),
-    #f6eef2;
-}
-.ambiance__couche--violet {
-  animation: ambiance 150s linear infinite, derive-a 11s ease-in-out infinite alternate;
-  animation-delay: -120s, -3s;
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(170, 130, 240, 0.62), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(170, 130, 240, 0.42), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(170, 130, 240, 0.35), transparent),
-    #f1eef7;
-}
-.ambiance__couche--bleu {
-  animation: ambiance 150s linear infinite, derive-a 13s ease-in-out infinite alternate;
-  animation-delay: -90s, -6s;
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(111, 140, 255, 0.62), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(111, 140, 255, 0.42), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(111, 140, 255, 0.35), transparent),
-    #eef0f8;
-}
-.ambiance__couche--lagon {
-  animation: ambiance 150s linear infinite, derive-a 15s ease-in-out infinite alternate;
-  animation-delay: -60s, -9s;
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(100, 200, 200, 0.62), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(100, 200, 200, 0.42), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(100, 200, 200, 0.35), transparent),
-    #e9f1f0;
-}
-.ambiance__couche--or {
-  animation: ambiance 150s linear infinite, derive-a 17s ease-in-out infinite alternate;
-  animation-delay: -30s, -12s;
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(232, 200, 130, 0.62), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(232, 200, 130, 0.42), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(232, 200, 130, 0.35), transparent),
-    #f6f2e8;
-}
-/* Thème sombre : fond presque noir, halos colorés plus discrets */
-:root[data-theme="dark"] .ambiance__couche--rose {
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(230, 110, 170, 0.4), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(230, 110, 170, 0.26), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(230, 110, 170, 0.2), transparent),
-    #111013;
-}
-:root[data-theme="dark"] .ambiance__couche--violet {
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(140, 105, 230, 0.4), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(140, 105, 230, 0.26), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(140, 105, 230, 0.2), transparent),
-    #0f0f14;
-}
-:root[data-theme="dark"] .ambiance__couche--bleu {
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(90, 115, 240, 0.4), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(90, 115, 240, 0.26), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(90, 115, 240, 0.2), transparent),
-    #0e0f15;
-}
-:root[data-theme="dark"] .ambiance__couche--lagon {
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(60, 165, 165, 0.4), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(60, 165, 165, 0.26), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(60, 165, 165, 0.2), transparent),
-    #0a1111;
-}
-:root[data-theme="dark"] .ambiance__couche--or {
-  background:
-    radial-gradient(40% 32% at 22% 16%, rgba(200, 160, 80, 0.4), transparent),
-    radial-gradient(44% 34% at 82% 60%, rgba(200, 160, 80, 0.26), transparent),
-    radial-gradient(36% 28% at 30% 85%, rgba(200, 160, 80, 0.2), transparent),
-    #111010;
-}
-@keyframes derive-a {
-  from { transform: translate(-6%, -4%) scale(1); }
-  to { transform: translate(6%, 5%) scale(1.12); }
-}
-/* L'onglet actif (texte et petit point) prend la couleur du moment, en suivant le même cycle */
-@keyframes touche-clair { 0%, 14% { color: #b8357a; } 20%, 34% { color: #6d48c8; } 40%, 54% { color: #4058cc; } 60%, 74% { color: #1f7471; } 80%, 94% { color: #85631f; } 100% { color: #b8357a; } }
-@keyframes touche-sombre { 0%, 14% { color: #ff9cc4; } 20%, 34% { color: #c3a6ff; } 40%, 54% { color: #9fb0ff; } 60%, 74% { color: #7fd3cf; } 80%, 94% { color: #e8cc8a; } 100% { color: #ff9cc4; } }
-.onglet[aria-current="page"] span { animation: touche-clair 150s linear infinite; }
-:root[data-theme="dark"] .onglet[aria-current="page"] span { animation-name: touche-sombre; }
-/* Interrupteur « Animer le fond » coupé dans les Réglages (et « réduire les animations », voir section 23) :
-   tout s'arrête, on garde la première couleur (rose) */
-:root[data-fond-fixe] .ambiance__couche,
-:root[data-fond-fixe] .onglet span { animation: none; }
-:root[data-fond-fixe] .ambiance__couche--rose { opacity: 1; }
 
 /* ----- 22.4 En-tête : grand titre à gauche, flèches et réglages à droite, fond translucide ----- */
 .entete {
@@ -1980,26 +1854,13 @@ body, button, input, select, textarea { font-family: var(--police); }
 @keyframes barre-remplit { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes puce-apparait { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
 
-/* ----- 22.16 Jauges : barre noire (blanche en sombre), piste teintée par la couleur du moment ----- */
-/* La barre reste neutre ; seul son fond (la piste) prend la couleur de l'ambiance, très diluée, au même rythme
-   que le fond de l'app. Alerte (orange) et dépassement (rouge) gardent leur couleur : le message reste clair. */
+/* ----- 22.16 Jauges : barre noire (blanche en sombre) sur une piste grise ----- */
+/* Alerte (orange) et dépassement (rouge) gardent leur couleur : le message reste clair. */
 .barre-svg rect:not(.barre-svg__piste):not(.barre-svg__utilise):not([fill="var(--etat-alerte)"]):not([fill="var(--etat-depasse)"]) {
   fill: var(--texte);
 }
-/* Rose et lagon plus sombres et plus sobres que ceux du fond */
-@keyframes piste-clair { 0%, 14% { fill: #a8587a; } 20%, 34% { fill: #8a63e0; } 40%, 54% { fill: #5a78f0; } 60%, 74% { fill: #2e7774; } 80%, 94% { fill: #c99a3c; } 100% { fill: #a8587a; } }
-@keyframes piste-sombre { 0%, 14% { fill: #c98aa5; } 20%, 34% { fill: #b79bff; } 40%, 54% { fill: #8fa3ff; } 60%, 74% { fill: #6fa8a5; } 80%, 94% { fill: #e6c27a; } 100% { fill: #c98aa5; } }
-.barre-svg .barre-svg__piste {
-  fill: #a8587a;            /* couleur gardée si les animations sont coupées */
-  fill-opacity: 0.2;
-  animation: piste-clair 150s linear infinite;
-}
-:root[data-theme="dark"] .barre-svg .barre-svg__piste {
-  fill: #c98aa5;
-  fill-opacity: 0.22;
-  animation-name: piste-sombre;
-}
-:root[data-fond-fixe] .barre-svg .barre-svg__piste { animation: none; }
+/* La piste (le fond de la barre) : un gris neutre et léger */
+.barre-svg .barre-svg__piste { fill: var(--texte); fill-opacity: 0.1; }
 /* La coche ✓ « dans le budget » reste neutre, comme la barre */
 .jauge__pied--ok .jauge__symbole { background: var(--texte); color: var(--surface); }
 
@@ -2074,8 +1935,232 @@ body, button, input, select, textarea { font-family: var(--police); }
     animation: none !important;
     transition: none !important;
   }
-  .ambiance__couche--rose { opacity: 1; }
 }
+
+/* ==========================================================================
+   24. Refonte : base neutre, cartes bordées de verre, verre liquide (iOS 26)
+   Validée sur les maquettes. Ces règles viennent en dernier : elles l'emportent
+   sur les sections précédentes (même sélecteur → la dernière règle gagne).
+   ========================================================================== */
+
+/* ----- 24.1 Variables ----- */
+:root {
+  /* Police de l'iPhone (SF Pro) ; Inter ou la police du système ailleurs */
+  --police: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  --police-titre: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Inter Display", "Inter", system-ui, sans-serif;
+  --fond: #f2f2f7;                /* gris très clair d'iOS */
+  --surface: #ffffff;
+  --fond-objet: #ffffff;          /* fond des petits carrés d'icône */
+  /* Les cartes : blanches, avec un dégradé presque invisible et une ombre douce */
+  --carte-neutre: linear-gradient(180deg, #ffffff, #fbfbfd);
+  --carte-ombre: 0 1px 2px rgba(0, 0, 0, 0.04), 0 14px 34px rgba(20, 20, 40, 0.08);
+  --carte-liseré: rgba(0, 0, 0, 0.05);
+  /* La touche de couleur de la carte du solde (rose du logo) */
+  --touche: #ec5482;
+  --touche-texte: color-mix(in srgb, var(--touche) 68%, #000); /* plus foncée : lisible sur du blanc */
+  /* Verre liquide */
+  --verre-teinte: rgba(255, 255, 255, 0.2);
+  --verre-reflet: rgba(255, 255, 255, 0.75);
+  --verre-reflet-doux: rgba(255, 255, 255, 0.35);
+  --verre-bord-fort: rgba(255, 255, 255, 0.95);
+  --verre-bord-faible: rgba(255, 255, 255, 0.45);
+  --verre-ombre: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --verre-goutte: rgba(0, 0, 0, 0.06);
+}
+:root[data-theme="dark"] {
+  --fond: #000000;
+  --surface: #1c1c1e;
+  --fond-objet: #2c2c2e;
+  --carte-neutre: linear-gradient(180deg, #1e1e22, #121214);
+  --carte-ombre: none;
+  --carte-liseré: transparent;    /* en sombre, c'est le bord de verre (24.3) qui dessine la carte */
+  --touche-texte: var(--touche);
+  --verre-teinte: rgba(40, 40, 46, 0.3);
+  --verre-reflet: rgba(255, 255, 255, 0.22);
+  --verre-reflet-doux: rgba(255, 255, 255, 0.08);
+  --verre-bord-fort: rgba(255, 255, 255, 0.5);
+  --verre-bord-faible: rgba(255, 255, 255, 0.14);
+  --verre-ombre: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --verre-goutte: rgba(255, 255, 255, 0.12);
+}
+body { background: var(--fond); letter-spacing: -0.012em; }
+
+/* ----- 24.2 Titres : grands et serrés, comme dans les apps d'Apple ----- */
+.nav-mois__titre, .entete__titre { font-family: var(--police-titre); font-size: 2.125rem; font-weight: 700; letter-spacing: -0.025em; }
+.titre-section { font-family: var(--police-titre); font-size: 1.375rem; font-weight: 700; letter-spacing: -0.022em; margin: 32px 4px 12px; }
+.carte__titre { font-family: var(--police-titre); }
+
+/* ----- 24.3 Cartes : neutres, bordées d'un fin liseré de verre ----- */
+.carte, :root[data-theme="dark"] .carte:not(.heros) {
+  position: relative;
+  border: 0;
+  border-radius: 24px;
+  background: var(--carte-neutre);
+  box-shadow: var(--carte-ombre), inset 0 0 0 0.5px var(--carte-liseré);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Le liseré de verre (thème sombre) : un trait d'un pixel, plus lumineux en haut à gauche.
+   L'intérieur est découpé par un masque : il ne reste que le bord. */
+:root[data-theme="dark"] .carte::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(150deg, var(--verre-bord-fort), var(--verre-bord-faible) 25%, transparent 50%, var(--verre-bord-faible) 85%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+/* La carte du solde : la même carte neutre, avec la touche rose sur son titre */
+.heros, :root[data-theme="dark"] .heros { border: 0; background: var(--carte-neutre); color: var(--texte); box-shadow: var(--carte-ombre), inset 0 0 0 0.5px var(--carte-liseré); }
+.heros .carte-solde__label { color: var(--touche-texte); font-weight: 700; }
+.heros .carte-solde__montant { font-family: var(--police-titre); }
+/* Icône de catégorie : l'emoji posé sur un halo de sa couleur */
+.badge, :root[data-theme="dark"] .badge {
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--couleur) 34%, transparent), transparent 72%), var(--fond-objet);
+}
+
+/* ----- 24.4 Verre liquide : réservé aux commandes (onglets, boutons ronds), jamais au contenu ----- */
+/* Il se reconnaît à 4 choses : un flou léger qui ravive les couleurs derrière, un reflet en haut,
+   un bord lumineux qui donne l'épaisseur, et une ombre douce (le verre flotte au-dessus du contenu). */
+.verre {
+  position: relative;
+  isolation: isolate; /* les reflets (::before / ::after) restent sous l'icône du bouton */
+  background: var(--verre-teinte);
+  -webkit-backdrop-filter: blur(7px) saturate(210%) brightness(1.04);
+  backdrop-filter: blur(7px) saturate(210%) brightness(1.04);
+  box-shadow: var(--verre-ombre);
+}
+.verre::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(130% 80% at 35% -10%, var(--verre-reflet), transparent 55%), linear-gradient(to top, var(--verre-reflet-doux), transparent 35%);
+  box-shadow: inset 0 0 12px var(--verre-reflet-doux), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08), inset 0 -6px 10px -6px rgba(0, 0, 0, 0.12);
+}
+.verre::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1px;
+  background: linear-gradient(140deg, var(--verre-bord-fort), var(--verre-bord-faible) 30%, transparent 55%, var(--verre-bord-faible) 80%, var(--verre-bord-fort));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+/* Si le téléphone demande moins de transparence : verre opaque, sans reflets */
+@media (prefers-reduced-transparency: reduce) {
+  .verre { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .verre::before, .verre::after { display: none; }
+}
+
+/* ----- 24.5 En-tête : grand titre à gauche, boutons ronds en verre à droite ----- */
+.entete { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: calc(env(safe-area-inset-top) + 14px); }
+.entete .bouton-icone { background: var(--verre-teinte); box-shadow: var(--verre-ombre); }
+.entete .bouton-icone svg { width: 21px; height: 21px; }
+.entete__reglages[aria-pressed="true"] { background: var(--texte); color: var(--fond); }
+/* En faisant défiler, le contenu passe sous un léger flou en haut (comme sous la barre d'état d'iOS) */
+.entete::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -24px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(var(--fond) 30%, color-mix(in srgb, var(--fond) 55%, transparent) 70%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+/* ----- 24.6 Barre du bas : capsule de verre (4 onglets) + bouton « + » rond, à droite ----- */
+.barre {
+  position: fixed;
+  z-index: 15;
+  left: max(16px, calc(50% - var(--largeur-max) / 2 + 16px));
+  right: max(16px, calc(50% - var(--largeur-max) / 2 + 16px));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 10px;
+}
+.onglets {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  max-width: none;
+  height: 64px;
+  margin: 0;
+  padding: 4px;
+  grid-template-columns: repeat(4, 1fr);
+  border: 0;
+  border-radius: 32px;
+  background: var(--verre-teinte);
+  box-shadow: var(--verre-ombre);
+}
+.onglet { position: relative; z-index: 1; height: 100%; border-radius: 28px; font-size: 0.625rem; font-weight: 600; letter-spacing: 0; color: var(--texte-2); }
+.onglet svg, .onglet[aria-current="page"] svg { width: 26px; height: 26px; padding: 0; background: none; }
+.onglet[aria-current="page"] { color: var(--texte); }
+.onglet[aria-current="page"] span::after { content: none; }
+/* La goutte : posée derrière l'onglet actif, elle glisse d'un onglet à l'autre (js/animations.js) */
+.onglets__goutte {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: calc((100% - 8px) / 4);
+  border-radius: 28px;
+  pointer-events: none;
+  background: var(--verre-goutte);
+  box-shadow: inset 0 1px 0.5px var(--verre-reflet), inset 0 -0.5px 0.5px var(--verre-reflet-doux), 0 1px 4px rgba(0, 0, 0, 0.08);
+  transform: translateX(4px);
+}
+.fab {
+  position: relative;
+  inset: auto;      /* annule l'ancienne position fixe (section 4) : le « + » est maintenant dans la barre */
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--verre-teinte);
+  color: var(--texte);
+  box-shadow: var(--verre-ombre);
+}
+.fab svg { width: 28px; height: 28px; stroke-width: 2.4; }
+
+/* ----- 24.7 Réaction au toucher : ce qu'on touche s'enfonce, puis rebondit en le relâchant ----- */
+/* La classe « presse » est posée par js/animations.js pendant l'appui.
+   Relâché, l'élément revient avec un léger dépassement (courbe « ressort » : 1.55 > 1). */
+.carte, .bouton, .bouton-icone, .puce, .onglet, .fab, .ligne-transaction, .ligne-budget, .badge {
+  transition: transform 0.5s cubic-bezier(0.25, 1.55, 0.45, 1);
+}
+.presse { transform: scale(0.95); transition-duration: 0.12s; transition-timing-function: ease-out; }
+.carte.presse, .ligne-transaction.presse, .ligne-budget.presse { transform: scale(0.975); }
+/* Le verre, lui, gonfle un peu et s'éclaire (comme sur iOS 26) */
+.verre.presse { transform: scale(1.08); filter: brightness(1.1); }
+
+/* ----- 24.8 Feuilles et messages ----- */
+.feuille { border-radius: 34px 34px 0 0; background: var(--surface); }
+.toast {
+  border-radius: 22px;
+  background: var(--verre-teinte);
+  color: var(--texte);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--verre-ombre), inset 0 0 0 0.5px var(--verre-bord-faible);
+}
+:root:not([data-theme="dark"]) .toast { background: rgba(255, 255, 255, 0.82); }
+:root[data-theme="dark"] .toast { background: rgba(44, 44, 48, 0.82); }
+.toast__action { background: color-mix(in srgb, var(--texte) 10%, transparent); color: var(--texte); }
 
 .noscript {
   padding: 24px;
