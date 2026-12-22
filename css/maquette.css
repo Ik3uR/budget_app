@@ -601,3 +601,5 @@ body.feuille-ouverte .fleches-mois { opacity: 0; pointer-events: none; }
 .grille-cat__case input:checked + label .grille-cat__icone { box-shadow: 0 0 0 2.5px var(--c); }
 /* Courbe de l'évolution du PEA : violette, comme la carte du PEA */
 .evolution { --serie-1: #ae6dee; }
+/* Avec les flèches des mois en haut à droite, le petit titre (page défilée) se cale à gauche pour ne pas les toucher */
+body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-left: max(20px, calc(50% - 220px)); padding-right: 170px; }

@@ -296,10 +296,10 @@ export function avancementObjectif(donnees, mois) {
 }
 
 // Carte « produit » du compte épargne, avec le bocal qui se remplit
-function produitEpargne(donnees, fin, actions, { surtitre, boutons, texteEnPlus = null }) {
+function produitEpargne(donnees, fin, actions, { surtitre, boutons, texteEnPlus = null, seul = false }) {
   const e = etatEpargne(donnees, fin);
   return produit({
-    teinte: 'or',
+    teinte: 'or', seul,
     illustration: illustrationBocal('or', e.pourcent, e.objectif ? `de ${formaterMontantCourt(e.objectif)}` : 'sans objectif'),
     cle: 'bocal', surtitre,
     titre: compte('livret', e.solde, 'gros', montantAvecCentimes(formaterMontant(e.solde))),
@@ -378,12 +378,14 @@ export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, 
     creer('p', { class: 'astuce' }, 'Glisse la carte sur le côté pour changer de mois'),
     carteNouveauMois(donnees, mois, moisCourant, actions),
     section('Ce mois-ci'),
+    // Sans budget du mois défini, sa carte n'apparaît pas ici (on le définit dans l'onglet Budgets) :
+    // la carte de l'épargne prend alors toute la largeur
     creer('div', { class: 'carrousel' },
-      produitBudget(donnees, totaux, mois, moisCourant, actions, {
+      donnees.budgetGlobal && produitBudget(donnees, totaux, mois, moisCourant, actions, {
         surtitre: 'Budget du mois', cle: 'accueil', bouton: pilule('Détails', () => actions.voirDetail('budget')),
       }),
       produitEpargne(donnees, fin, actions, {
-        surtitre: 'Épargne',
+        surtitre: 'Épargne', seul: !donnees.budgetGlobal,
         boutons: pilule('Verser', () => actions.ajouterEpargne('epargne', ID_COMPTE_EPARGNE)),
       })),
     aSurveiller(donnees, parCategorie, categorie, actions),

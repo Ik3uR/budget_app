@@ -196,8 +196,14 @@ export function brancherGlisserMois(changer) {
     const lance = Math.abs(dx) > 25 && Math.abs(vitesse) > 0.35 && Math.sign(vitesse) === Math.sign(dx);
     if (Math.abs(dx) > 60 || lance) {
       const sens = dx < 0 ? 1 : -1;
-      // L'écran est redessiné ; la nouvelle carte arrive du côté d'où vient le doigt (animerChangementMois)
-      changer(sens);
+      // La carte continue sa course dans le sens du doigt et s'efface (sans repartir du centre),
+      // puis l'écran est redessiné : la nouvelle carte arrive de l'autre côté (animerChangementMois)
+      const x = dx * 0.6;
+      if (mouvementReduit.matches) changer(sens);
+      else carte.animate([
+        { transform: `translateX(${x}px) rotate(${x * 0.02}deg)`, opacity: 1 - Math.min(0.35, Math.abs(dx) / 600) },
+        { transform: `translateX(${-sens * 160}px) rotate(${-sens * 3}deg)`, opacity: 0 },
+      ], { duration: 140, easing: 'ease-in', fill: 'forwards' }).finished.then(() => changer(sens), () => changer(sens));
     } else {
       animerRessort(carte, dx * 0.6, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.02}deg)` }), { raideur: 200, amorti: 20 });
     }
@@ -224,6 +230,7 @@ export function brancherGlisserMois(changer) {
 // derrière l'option choisie des sélecteurs. anime : le curseur glisse depuis sa place précédente (ressort).
 // La rangée défile pour montrer la puce choisie.
 const dernierCurseur = new Map(); // dernière position de chaque rangée (par classe), pour glisser de là
+const dernierDefilement = new Map(); // dernier défilement horizontal de chaque rangée de puces
 export function placerCurseurs(conteneur, anime = true) {
   for (const rangee of conteneur.querySelectorAll('.puces--curseur, .segmente--curseur')) {
     const curseur = rangee.querySelector('.puces__curseur, .segmente__curseur');
@@ -238,9 +245,18 @@ export function placerCurseurs(conteneur, anime = true) {
     if (anime && avant && avant.x !== cible.x) {
       animerRessort(curseur, avant.x, cible.x, (x) => ({ transform: `translateX(${x}px)` }), { raideur: 260, amorti: 24 });
     }
-    // La puce choisie au centre de la rangée (sans bouger la page)
+    // La puce choisie au centre de la rangée (sans bouger la page).
+    // La rangée vient d'être redessinée (elle repart tout à gauche) : on la remet d'abord, sans animation,
+    // là où elle était, pour qu'elle ne « reparte » pas du début à chaque affichage (œil, nouvelle dépense…).
     if (rangee.classList.contains('puces')) {
-      rangee.scrollTo({ left: cible.x - (rangee.clientWidth - cible.l) / 2, behavior: anime && avant ? 'smooth' : 'auto' });
+      const max = Math.max(0, rangee.scrollWidth - rangee.clientWidth);
+      const gauche = Math.min(max, Math.max(0, cible.x - (rangee.clientWidth - cible.l) / 2));
+      const avantDefilement = dernierDefilement.get(cle);
+      if (avantDefilement !== undefined) rangee.scrollLeft = avantDefilement;
+      dernierDefilement.set(cle, gauche);
+      if (Math.abs(rangee.scrollLeft - gauche) > 1) {
+        rangee.scrollTo({ left: gauche, behavior: anime && avant ? 'smooth' : 'auto' });
+      }
     }
   }
 }
