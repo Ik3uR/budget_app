@@ -95,9 +95,9 @@ const donneesIO = {
 };
 test('export CSV', () => {
   const lignes = io.genererCSV(donneesIO).split('\r\n');
-  assert.equal(lignes[0], '﻿Date;Mois;Type;Catégorie;Montant (€);Dont frais (€);Note;Mensuelle;Payé avec');
-  assert.equal(lignes[1], "2026-10-01;2026-10;Revenu;Job;800,00;;'=SOMME(A1);oui;"); // formule neutralisée
-  assert.equal(lignes[2], '2026-10-05;2026-10;Dépense;Courses;-18,90;;"Lidl; ""promo""";non;'); // guillemets échappés
+  assert.equal(lignes[0], '﻿Date;Mois;Type;Catégorie;Sous-catégorie;Montant (€);Dont frais (€);Note;Mensuelle;Payé avec');
+  assert.equal(lignes[1], "2026-10-01;2026-10;Revenu;Job;;800,00;;'=SOMME(A1);oui;"); // formule neutralisée
+  assert.equal(lignes[2], '2026-10-05;2026-10;Dépense;Courses;;-18,90;;"Lidl; ""promo""";non;'); // guillemets échappés
 });
 test('import : export JSON puis réimport identique', () => {
   const r = io.validerImport(JSON.parse(io.genererJSON(donneesIO)));
@@ -153,8 +153,8 @@ const donneesEpargne = {
 };
 test('épargne : CSV et aller-retour JSON', () => {
   const lignes = io.genererCSV(donneesEpargne).split('\r\n');
-  assert.equal(lignes[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,00;;;non;');
-  assert.equal(lignes[2], '2026-10-07;2026-10;Épargne (retrait);Livret A;10,00;;;non;');
+  assert.equal(lignes[1], '2026-10-06;2026-10;Épargne (versement);Livret A;;-50,00;;;non;');
+  assert.equal(lignes[2], '2026-10-07;2026-10;Épargne (retrait);Livret A;;10,00;;;non;');
   const r = io.validerImport(JSON.parse(io.genererJSON(donneesEpargne)));
   assert.equal(r.ok, true);
   assert.deepEqual(r.donnees, donneesEpargne);
@@ -304,7 +304,7 @@ test('PEA : frais de versement (1 %)', () => {
 test('CSV et import : frais de versement', () => {
   const fichier = structuredClone(donneesEpargne);
   fichier.transactions[0].frais = 50; // versement de 50 € + 0,50 € de frais
-  assert.equal(io.genererCSV(fichier).split('\r\n')[1], '2026-10-06;2026-10;Épargne (versement);Livret A;-50,50;0,50;;non;');
+  assert.equal(io.genererCSV(fichier).split('\r\n')[1], '2026-10-06;2026-10;Épargne (versement);Livret A;;-50,50;0,50;;non;');
   assert.equal(io.validerImport(fichier).donnees.transactions[0].frais, 50);
   fichier.transactions[0].frais = -3; // invalide : ignoré
   assert.equal('frais' in io.validerImport(fichier).donnees.transactions[0], false);
@@ -408,7 +408,7 @@ test('payé avec l’épargne : export CSV et import', () => {
   donnees.categories.push({ id: 'epargne', nom: 'Épargne', emoji: '🏦', type: 'epargne', couleur: 1 });
   donnees.transactions.push({ id: 'k', type: 'depense', montant: 30000, categorieId: 'courses', date: '2026-10-20', note: '', recurrenteId: null, creeLe: 3, payeAvec: 'epargne' });
   const derniere = io.genererCSV(donnees).split('\r\n')[3];
-  assert.equal(derniere, '2026-10-20;2026-10;Dépense;Courses;-300,00;;;non;Épargne');
+  assert.equal(derniere, '2026-10-20;2026-10;Dépense;Courses;;-300,00;;;non;Épargne');
   const r = io.validerImport(JSON.parse(io.genererJSON(donnees)));
   assert.equal(r.ok, true);
   assert.equal(r.donnees.transactions.find((t) => t.id === 'k').payeAvec, 'epargne');
@@ -449,4 +449,67 @@ test('rechercherDansNotes', () => {
   assert.deepEqual(ids('zzz'), []);
   assert.deepEqual(ids(''), [1, 2, 3, 4, 5]);     // recherche vide : tout
   assert.equal(c.normaliserTexte('Éléphant Ça'), 'elephant ca');
+});
+
+const sc = await import(R + 'souscategories.js');
+test('sous-catégories : migration (v3 → v4) sans toucher aux transactions', () => {
+  const anciennes = {
+    version: 3,
+    categories: [
+      { id: 'sport', nom: 'Sport', emoji: '⚽', type: 'depense', couleur: 1 },
+      { id: 'abos', nom: 'abonnement', emoji: '📱', type: 'depense', couleur: 2 }, // même nom, écrit autrement
+      { id: 'perso', nom: 'Mes trucs', emoji: '🎨', type: 'depense', couleur: 3 },
+      { id: 'job', nom: 'Job', emoji: '💼', type: 'revenu', couleur: 1 },
+    ],
+    transactions: [{ id: 'a', type: 'depense', montant: 800, categorieId: 'sport', date: '2026-12-01', creeLe: 1 }],
+  };
+  const dm = store.migrer(structuredClone(anciennes));
+  const parId = new Map(dm.categories.map((x) => [x.id, x]));
+  assert.deepEqual(parId.get('sport').sous.map((s) => s.nom), ['Foot', 'Salle', 'Équipement']);
+  assert.deepEqual(parId.get('abos').sous.map((s) => s.nom), ['Téléphone', 'Internet', 'Streaming']);
+  assert.deepEqual(parId.get('perso').sous, []); // catégorie personnelle : aucune sous-catégorie imposée
+  assert.equal(parId.get('job').sous, undefined); // pas de sous-catégories pour les revenus
+  // Les catégories proposées manquantes sont ajoutées (Logement avec Loyer, Électricité, Eau, Charges)
+  const logement = dm.categories.find((x) => x.nom === 'Logement');
+  assert.deepEqual(logement.sous.map((s) => s.nom), ['Loyer', 'Électricité', 'Eau', 'Charges']);
+  assert.equal(dm.categories.filter((x) => sc.nomSimplifie(x.nom) === 'abonnement').length, 1); // pas de doublon
+  assert.deepEqual(dm.transactions, anciennes.transactions);
+  // Idempotent, et toutes les sous-catégories ont un id unique
+  assert.deepEqual(store.migrer(structuredClone(dm)), dm);
+  const ids = dm.categories.flatMap((x) => (x.sous ?? []).map((s) => s.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+test('sous-catégories : totaux, recherche, CSV et import', () => {
+  const categories = [
+    { id: 'sport', nom: 'Sport', emoji: '⚽', type: 'depense', couleur: 1, sous: [{ id: 'foot', nom: 'Foot', emoji: '⚽' }, { id: 'salle', nom: 'Salle', emoji: '🏋️' }] },
+    { id: 'job', nom: 'Job', emoji: '💼', type: 'revenu', couleur: 1 },
+  ];
+  const transactions = [
+    { id: 'a', type: 'depense', montant: 800, categorieId: 'sport', sousCategorieId: 'foot', date: '2026-12-01', note: 'Five', recurrenteId: null, creeLe: 1 },
+    { id: 'b', type: 'depense', montant: 3000, categorieId: 'sport', sousCategorieId: 'salle', date: '2026-12-02', note: '', recurrenteId: null, creeLe: 2 },
+    { id: 'c', type: 'depense', montant: 700, categorieId: 'sport', sousCategorieId: 'foot', date: '2026-12-03', note: '', recurrenteId: null, creeLe: 3 },
+    { id: 'd', type: 'depense', montant: 500, categorieId: 'sport', date: '2026-12-04', note: '', recurrenteId: null, creeLe: 4 },
+  ];
+  assert.deepEqual(sc.totauxParSousCategorie(transactions, 'sport'), [
+    { sousCategorieId: 'salle', total: 3000 },
+    { sousCategorieId: 'foot', total: 1500 },
+    { sousCategorieId: null, total: 500 }, // sans sous-catégorie
+  ]);
+  const noms = new Map([['foot', 'Foot'], ['salle', 'Salle']]);
+  assert.deepEqual(c.rechercherDansNotes(transactions, 'foot', noms).map((t) => t.id), ['a', 'c']);
+  assert.deepEqual(c.rechercherDansNotes(transactions, 'five', noms).map((t) => t.id), ['a']);
+  const donnees = { ...donneesIO, categories, transactions, recurrentes: [] };
+  assert.equal(io.genererCSV(donnees).split('\r\n')[1], '2026-12-01;2026-12;Dépense;Sport;Foot;-8,00;;Five;non;');
+  // Aller-retour JSON : la sous-catégorie est conservée ; une sous-catégorie inconnue est retirée
+  const fichier = JSON.parse(io.genererJSON(donnees));
+  fichier.transactions[3].sousCategorieId = 'inconnue';
+  const r = io.validerImport(fichier);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.donnees.transactions.map((t) => t.sousCategorieId), ['foot', 'salle', 'foot', undefined]);
+  assert.deepEqual(r.donnees.categories[0].sous.map((s) => s.id), ['foot', 'salle']);
+});
+test('sous-catégories : recopiées par les transactions mensuelles', () => {
+  const modele = { id: 'r', type: 'depense', montant: 50000, categorieId: 'logement', sousCategorieId: 'logement:loyer', jour: 5, note: '', dernierMois: '2026-10' };
+  const { nouvelles } = c.genererOccurrences([modele], '2026-11-10');
+  assert.equal(nouvelles[0].sousCategorieId, 'logement:loyer');
 });

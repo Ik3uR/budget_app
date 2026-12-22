@@ -2254,6 +2254,38 @@ body { background: var(--fond); letter-spacing: -0.012em; }
 .interrupteur input:checked { background: #34c759; }
 .interrupteur input:checked::after { background: #ffffff; }
 
+/* ----- 24.11 Sous-catégories ----- */
+/* Saisie : la rangée des sous-catégories, plus petite, apparaît en glissant sous les catégories */
+.pastilles--sous { margin-top: -6px; }
+.pastille--sous label { min-height: 36px; padding: 0 12px; font-size: 0.875rem; }
+.pastille--sous .pastille__emoji .objet { width: 20px; height: 20px; }
+.pastilles--apparait { animation: sous-apparait 0.45s cubic-bezier(0.25, 1.4, 0.45, 1) both; }
+@keyframes sous-apparait { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+/* Historique : « Sport › Foot » (la sous-catégorie un peu plus discrète) */
+.ligne-transaction__sous { color: var(--texte-2); font-weight: 500; }
+/* Réglages : le lien vers les sous-catégories, sous le nom de la catégorie */
+.lien-sous {
+  align-self: flex-start;
+  min-height: 32px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--touche);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+}
+.sous-liste .badge { flex-shrink: 0; }
+/* Budgets : barre en segments + légende de la répartition par sous-catégorie */
+.repartition-sous { padding: 0 16px 14px; }
+.ligne-budget .repartition-sous { padding: 10px 0 0; }
+.repartition-sous__barre { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; }
+.repartition-sous__barre span { background: var(--couleur); min-width: 3px; }
+.repartition-sous__legende { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; color: var(--texte-2); font-size: 0.8125rem; text-align: left; }
+.repartition-sous__legende i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--couleur); }
+@media (prefers-reduced-motion: reduce) { .pastilles--apparait { animation: none; } }
+
 .noscript {
   padding: 24px;
   text-align: center;

@@ -91,6 +91,24 @@ function creerPastilles(categories, famille, categorieChoisie) {
     pastilles);
 }
 
+// Rangée des sous-catégories de la catégorie choisie (Foot, Salle…), sous les catégories.
+// Facultative : « Aucune » (cochée par défaut) garde la dépense dans la catégorie seule.
+// Vide (et cachée) si la catégorie n'a pas de sous-catégorie.
+function creerSousPastilles(categories, categorieId, sousChoisie) {
+  const categorie = categories.find((c) => c.id === categorieId);
+  const sous = categorie?.type === 'depense' ? categorie.sous ?? [] : [];
+  const choisie = sous.some((s) => s.id === sousChoisie) ? sousChoisie : '';
+  const option = (id, nom, icone) => creer('div', { class: 'pastille pastille--sous', style: `--couleur: ${couleurCategorie(categorie)}` },
+    creer('input', { type: 'radio', name: 'sousCategorie', id: `sous-${id || 'aucune'}`, value: id, checked: id === choisie }),
+    creer('label', { for: `sous-${id || 'aucune'}` },
+      icone && creer('span', { class: 'pastille__emoji', 'aria-hidden': 'true' }, icone),
+      nom));
+  return creer('fieldset', { class: 'pastilles pastilles--sous', id: 'sous-pastilles', hidden: sous.length === 0 },
+    creer('legend', { class: 'visuellement-cache' }, 'Sous-catégorie (facultatif)'),
+    sous.length > 0 && option('', 'Aucune', null),
+    sous.map((s) => option(s.id, s.nom, iconeCategorie(s, 20))));
+}
+
 // Date, note et « Chaque mois » : trois petites pastilles sur une ligne
 function creerOptions(date, note, cochee, payeEpargne, estDepense) {
   // Date : le vrai champ date est invisible, posé sur la pastille ; le toucher ouvre le calendrier du téléphone
@@ -172,6 +190,8 @@ function lireFormulaire(formulaire) {
       type,
       montant,
       categorieId,
+      // Sous-catégorie : undefined si « Aucune » ou absente (le champ disparaît alors à l'enregistrement en JSON)
+      sousCategorieId: (type === 'depense' && donnees.get('sousCategorie')) || undefined,
       date,
       note: donnees.get('note').trim(),
       chaqueMois: donnees.get('chaqueMois') === 'on',
@@ -227,6 +247,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     creer('p', { class: 'info-frais', 'aria-live': 'polite', hidden: true }),
     selecteurSens,
     creerPastilles(categories, famille, initial.categorieId ?? categorieParDefaut(famille)),
+    creerSousPastilles(categories, initial.categorieId, initial.sousCategorieId ?? ''),
     creerOptions(initial.date, initial.note, estRecurrente, Boolean(initial.payeAvec), famille === 'depense'),
     creer('p', { class: 'erreur', role: 'alert', hidden: true }),
     creerPave(saisie),
@@ -257,11 +278,18 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     const { name, value } = evenement.target;
     if (name === 'type') {
       formulaire.querySelector('#pastilles').replaceWith(creerPastilles(categories, value, categorieParDefaut(value)));
+      formulaire.querySelector('#sous-pastilles').replaceWith(creerSousPastilles(categories, null, ''));
       selecteurSens.hidden = value !== 'epargne';
       formulaire.querySelector('.options__epargne').hidden = value !== 'depense';
     }
     if (name === 'type' || name === 'sens') boutonValider.textContent = libelleBouton(modification, typeSaisi(formulaire));
-    if (name === 'categorie') centrerCategorie(formulaire, true);
+    if (name === 'categorie') {
+      centrerCategorie(formulaire, true);
+      // Nouvelle catégorie : ses propres sous-catégories apparaissent (en glissant depuis le haut)
+      const sousPastilles = creerSousPastilles(categories, value, '');
+      formulaire.querySelector('#sous-pastilles').replaceWith(sousPastilles);
+      if (!sousPastilles.hidden) sousPastilles.classList.add('pastilles--apparait');
+    }
     majFrais(); // après le remplacement éventuel des pastilles
   });
 
@@ -648,4 +676,59 @@ export function ouvrirFormulaireParametresPea({ pea, investiDepart, surValider, 
   });
   formulaire.querySelector('[data-action="supprimer"]')?.addEventListener('click', () => surSupprimer());
   ouvrirFeuille(pea ? 'Paramètres du PEA' : 'Suivre mon PEA', formulaire);
+}
+
+/**
+ * Ouvre la feuille « Sous-catégories » d'une catégorie de dépense : la liste (chacune supprimable)
+ * et un champ pour en ajouter une. La feuille reste ouverte : on peut en ajouter plusieurs à la suite.
+ * - categorie : la catégorie (avec sa liste « sous »)
+ * - surAjouter(nom) : fonction async ; renvoie la liste à jour (ou false en cas d'échec)
+ * - surSupprimer(sous) : fonction async ; renvoie la liste à jour (ou false si annulé / échec)
+ */
+export function ouvrirFormulaireSousCategories({ categorie, surAjouter, surSupprimer }) {
+  const liste = creer('ul', { class: 'liste sous-liste' });
+  const afficherListe = (sous) => {
+    liste.replaceChildren(...(sous.length === 0
+      ? [creer('li', { class: 'aide aide--carte' }, 'Aucune sous-catégorie : les dépenses restent dans la catégorie.')]
+      : sous.map((s) => creer('li', { class: 'ligne-reglage' },
+        creer('span', { class: 'badge', style: `--couleur: ${couleurCategorie(categorie)}`, 'aria-hidden': 'true' }, iconeCategorie(s, 30)),
+        creer('span', { class: 'ligne-transaction__texte' }, creer('span', { class: 'ligne-transaction__nom' }, s.nom)),
+        creer('button', {
+          type: 'button', class: 'bouton-icone bouton-icone--danger', 'aria-label': `Supprimer la sous-catégorie ${s.nom}`,
+          onclick: async () => {
+            const nouvelle = await surSupprimer(s);
+            if (nouvelle) afficherListe(nouvelle);
+          },
+        }, '✕')))));
+  };
+  afficherListe(categorie.sous ?? []);
+
+  const champ = creer('input', { class: 'champ__input', id: 'champ-sous', name: 'nom', maxlength: 24, autocomplete: 'off', placeholder: 'Ex. : Salle de sport' });
+  const erreur = creer('p', { class: 'erreur', role: 'alert', hidden: true });
+  const formulaire = creer('form', { class: 'formulaire', novalidate: true },
+    creer('p', { class: 'aide' }, 'Facultatives : en saisissant une dépense, tu pourras préciser la sous-catégorie. Le plafond reste celui de la catégorie.'),
+    creer('div', { class: 'carte carte--liste' }, liste),
+    creer('div', { class: 'champ' },
+      creer('label', { class: 'champ__label', for: 'champ-sous' }, 'Nouvelle sous-catégorie'),
+      champ),
+    erreur,
+    creer('div', { class: 'feuille__actions' }, creer('button', { type: 'submit', class: 'bouton bouton--plein' }, 'Ajouter')));
+  champ.addEventListener('input', () => { erreur.hidden = true; });
+  formulaire.addEventListener('submit', async (evenement) => {
+    evenement.preventDefault();
+    const nom = champ.value.trim();
+    const existe = (categorie.sous ?? []).some((s) => s.nom.toLocaleLowerCase('fr') === nom.toLocaleLowerCase('fr'));
+    if (!nom || existe) {
+      erreur.textContent = nom ? 'Cette sous-catégorie existe déjà.' : 'Donne un nom à la sous-catégorie.';
+      erreur.hidden = false;
+      champ.focus();
+      return;
+    }
+    const nouvelle = await surAjouter(nom);
+    if (!nouvelle) return;
+    categorie.sous = nouvelle;
+    afficherListe(nouvelle);
+    champ.value = '';
+  });
+  ouvrirFeuille(`Sous-catégories · ${categorie.nom}`, formulaire);
 }

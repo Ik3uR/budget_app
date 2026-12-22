@@ -130,10 +130,12 @@ export function normaliserTexte(texte) {
 
 // Garde les transactions dont la note contient le texte cherché (sans tenir compte des majuscules ni des accents).
 // Une recherche vide renvoie toutes les transactions.
-export function rechercherDansNotes(transactions, texte) {
+// nomsSous (facultatif) : Map id de sous-catégorie → nom, pour trouver aussi « foot » dans « Sport › Foot »
+export function rechercherDansNotes(transactions, texte, nomsSous = new Map()) {
   const cherche = normaliserTexte(texte ?? '');
   if (cherche === '') return transactions;
-  return transactions.filter((t) => normaliserTexte(t.note ?? '').includes(cherche));
+  return transactions.filter((t) => normaliserTexte(t.note ?? '').includes(cherche)
+    || normaliserTexte(nomsSous.get(t.sousCategorieId) ?? '').includes(cherche));
 }
 
 // Regroupe des transactions par jour : [{ date, transactions, solde }] du plus récent au plus ancien
@@ -167,6 +169,7 @@ export function genererOccurrences(recurrentes, dateDuJour) {
         recurrenteId: modele.id,
         ...(modele.frais ? { frais: modele.frais } : {}), // frais de versement (PEA), s'il y en a
         ...(modele.payeAvec ? { payeAvec: modele.payeAvec } : {}), // payée avec l'épargne
+        ...(modele.sousCategorieId ? { sousCategorieId: modele.sousCategorieId } : {}), // sous-catégorie
       });
       derniersMois[modele.id] = mois;
       mois = decalerMois(mois, 1);

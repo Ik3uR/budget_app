@@ -4,7 +4,7 @@
 // Elle redessine entièrement l'écran à partir des données (aucun état caché dans le DOM).
 // Les clics sont transmis à app.js via les fonctions de « actions ».
 
-import { creer, remplir, etatVide, badgeCategorie, iconeCategorie, icone, rendreGlissable } from './ui.js';
+import { creer, remplir, etatVide, badgeCategorie, iconeCategorie, couleurCategorie, icone, rendreGlissable } from './ui.js';
 import { THEMES } from './preferences.js';
 import { formaterMontant, formaterMontantCourt, formaterMontantSigne } from './money.js';
 import { nomDuMoisSeul, nomDuMois, libelleJour, aujourdhui, decalerMois, dateLongue, dateCourte, ecartJours } from './dates.js';
@@ -18,6 +18,7 @@ import {
 import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreObjectif, creerGraphiqueEvolution } from './charts.js';
 import { TEINTES, illustrationCartes, illustrationCadran, illustrationBocal, illustrationCourbe } from './illustrations.js';
 import { versElement } from './icones.js';
+import { trouverSousCategorie, totauxParSousCategorie } from './souscategories.js';
 
 /* ===================== Outils communs ===================== */
 
@@ -294,6 +295,8 @@ function ligneTransaction(transaction, categorie, actions) {
     badgeCategorie(categorie),
     creer('span', { class: 'ligne-transaction__texte' },
       creer('span', { class: 'ligne-transaction__nom' }, categorie.nom,
+        trouverSousCategorie(categorie, transaction.sousCategorieId)
+          && creer('span', { class: 'ligne-transaction__sous' }, ` › ${trouverSousCategorie(categorie, transaction.sousCategorieId).nom}`),
         recurrente && creer('span', { class: 'ligne-transaction__recurrente', title: 'Chaque mois' },
           icone('M17 2l4 4-4 4', 'M3 11V9a3 3 0 0 1 3-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 0 1-3 3H3'),
           creer('span', { class: 'visuellement-cache' }, ' (chaque mois)'))),
@@ -335,8 +338,8 @@ export function rendreHistorique(conteneur, { donnees, mois, filtre, recherche, 
   const champ = creer('input', {
     type: 'search',
     class: 'recherche__champ',
-    placeholder: 'Rechercher dans les notes',
-    'aria-label': 'Rechercher dans les notes de tous les mois',
+    placeholder: 'Rechercher (note, sous-catégorie)',
+    'aria-label': 'Rechercher dans les notes et les sous-catégories de tous les mois',
     enterkeyhint: 'search',
     autocomplete: 'off',
     value: recherche,
@@ -349,16 +352,21 @@ export function rendreHistorique(conteneur, { donnees, mois, filtre, recherche, 
   afficher(recherche);
 }
 
+// Nom de chaque sous-catégorie, par identifiant (pour la recherche)
+function nomsSousCategories(categories) {
+  return new Map(categories.flatMap((c) => (c.sous ?? []).map((s) => [s.id, s.nom])));
+}
+
 // Contenu sous le champ : sans recherche, le mois affiché ; avec une recherche, les notes de TOUS les mois
 function contenuHistorique(donnees, mois, filtre, texte, actions) {
   const categorie = indexerCategories(donnees.categories);
   const enRecherche = texte.trim() !== '';
   const base = enRecherche
-    ? rechercherDansNotes(donnees.transactions, texte)
+    ? rechercherDansNotes(donnees.transactions, texte, nomsSousCategories(donnees.categories))
     : transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
   if (base.length === 0) {
     return creer('div', { class: 'carte' }, enRecherche
-      ? etatVide('🔍', 'Aucune note ne correspond', 'La recherche porte sur les notes de tous les mois.')
+      ? etatVide('🔍', 'Aucun résultat', 'La recherche porte sur les notes et les sous-catégories de tous les mois.')
       : etatVide('🧾', 'Aucune transaction ce mois-ci, appuie sur +', 'Tes dépenses et revenus apparaîtront ici, jour par jour.'));
   }
   const utilisees = categoriesUtilisees(base, donnees.categories);
@@ -396,22 +404,43 @@ function carteBudgetGlobalEditable(donnees, totalDepenses, actions) {
   return carteCadran(etat, 'Budget global du mois', 'budgets', actions);
 }
 
-// Ligne d'une catégorie avec plafond : jauge cliquable
-function ligneBudget(categorie, etat, actions) {
+// Répartition d'une catégorie entre ses sous-catégories : une barre en segments + la légende
+// (« Foot 30 € · Salle 15 € · Autre 5 € »). Rien si aucune dépense du mois n'a de sous-catégorie.
+function repartitionSous(categorie, transactionsDuMois) {
+  const totaux = totauxParSousCategorie(transactionsDuMois, categorie.id);
+  if (!totaux.some((t) => t.sousCategorieId !== null)) return null;
+  const total = totaux.reduce((s, t) => s + t.total, 0);
+  const nom = (t) => trouverSousCategorie(categorie, t.sousCategorieId)?.nom ?? 'Autre';
+  // Chaque segment est un peu plus clair que le précédent (même couleur que la catégorie)
+  const opacite = (i) => Math.max(0.25, 1 - i * 0.22);
+  return creer('div', { class: 'repartition-sous', style: `--couleur: ${couleurCategorie(categorie)}` },
+    creer('div', { class: 'repartition-sous__barre', 'aria-hidden': 'true' },
+      totaux.map((t, i) => creer('span', { style: `flex: ${t.total} 1 0; opacity: ${opacite(i)}` }))),
+    creer('p', { class: 'repartition-sous__legende' },
+      totaux.map((t, i) => creer('span', {},
+        creer('i', { style: `opacity: ${opacite(i)}`, 'aria-hidden': 'true' }),
+        `${nom(t)} ${formaterMontantCourt(t.total)}`))),
+    creer('span', { class: 'visuellement-cache' }, `sur ${formaterMontant(total)}`));
+}
+
+// Ligne d'une catégorie avec plafond : jauge cliquable, puis la répartition par sous-catégorie
+function ligneBudget(categorie, etat, actions, duMois) {
   return creer('li', {},
     creer('button', { type: 'button', class: 'ligne-budget', onclick: () => actions.modifierBudget(categorie.id) },
-      creerBlocJauge(categorie.nom, etat, iconeCategorie(categorie))));
+      creerBlocJauge(categorie.nom, etat, iconeCategorie(categorie)),
+      repartitionSous(categorie, duMois)));
 }
 
 // Ligne d'une catégorie sans plafond : dépensé ce mois-ci + invitation
-function ligneSansPlafond(categorie, depense, actions) {
-  return creer('li', {},
+function ligneSansPlafond(categorie, depense, actions, duMois) {
+  return creer('li', { class: 'ligne-sans-plafond' },
     creer('button', { type: 'button', class: 'ligne-transaction', onclick: () => actions.modifierBudget(categorie.id) },
       badgeCategorie(categorie),
       creer('span', { class: 'ligne-transaction__texte' },
         creer('span', { class: 'ligne-transaction__nom' }, categorie.nom),
         creer('span', { class: 'ligne-transaction__note' }, `${formaterMontant(depense)} dépensés`)),
-      creer('span', { class: 'lien-action' }, 'Définir')));
+      creer('span', { class: 'lien-action' }, 'Définir')),
+    repartitionSous(categorie, duMois));
 }
 
 // Écran Budgets : budget global, catégories avec plafond (les plus consommées d'abord), puis sans plafond
@@ -431,11 +460,11 @@ export function rendreBudgets(conteneur, { donnees, mois, actions }) {
     carteBudgetGlobalEditable(donnees, totalDepenses, actions),
     creer('h2', { class: 'titre-section' }, 'Par catégorie'),
     avecPlafond.length > 0
-      ? creer('ul', { class: 'liste carte liste--budgets' }, avecPlafond.map(({ categorie, etat }) => ligneBudget(categorie, etat, actions)))
+      ? creer('ul', { class: 'liste carte liste--budgets' }, avecPlafond.map(({ categorie, etat }) => ligneBudget(categorie, etat, actions, duMois)))
       : creer('p', { class: 'aide aide--centre' }, 'Aucun plafond pour l’instant. Touche une catégorie ci-dessous pour en définir un.'),
     sansPlafond.length > 0 && [
       creer('h2', { class: 'titre-section' }, 'Sans plafond'),
-      creer('ul', { class: 'liste carte' }, sansPlafond.map((c) => ligneSansPlafond(c, depensesParCategorie.get(c.id) ?? 0, actions))),
+      creer('ul', { class: 'liste carte' }, sansPlafond.map((c) => ligneSansPlafond(c, depensesParCategorie.get(c.id) ?? 0, actions, duMois))),
     ],
   );
 }
@@ -465,7 +494,10 @@ function sectionCategories(titre, type, donnees, actions) {
         badgeCategorie(c),
         creer('span', { class: 'ligne-transaction__texte' },
           creer('span', { class: 'ligne-transaction__nom' }, c.nom),
-          creer('span', { class: 'ligne-transaction__note' }, texteUtilisation(compterUtilisations(c.id, donnees)))),
+          creer('span', { class: 'ligne-transaction__note' }, texteUtilisation(compterUtilisations(c.id, donnees))),
+          // Dépenses : les sous-catégories, et un lien pour les gérer
+          type === 'depense' && creer('button', { type: 'button', class: 'lien-sous', onclick: () => actions.gererSousCategories(c) },
+            c.sous?.length ? c.sous.map((s) => s.nom).join(' · ') : '+ Sous-catégories')),
         creer('button', { type: 'button', class: 'bouton-icone bouton-icone--danger', 'aria-label': `Supprimer la catégorie ${c.nom}`, onclick: () => actions.supprimerCategorie(c) },
           icone(...TRACES_CORBEILLE))))),
       creer('div', { class: 'pied-liste' },

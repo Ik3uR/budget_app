@@ -13,8 +13,9 @@ En quelques secondes, tu sais combien il y a sur ton compte et où va ton argent
 - **Budgets** : plafond mensuel par catégorie et budget global. La barre est verte, devient orange à 80 % et rouge à 100 %.
 - **Transactions mensuelles** : la case « Chaque mois » répète automatiquement une transaction (loyer, bourse, abonnement…).
 - **Début des mois** : un mois peut commencer le jour où ta paye arrive (ex. octobre commence le 28 septembre). Quand tu saisis un revenu en fin de mois, l'app te propose de faire commencer le mois suivant ce jour-là. Les débuts se modifient ou se suppriment dans les Réglages.
-- **Réglages** (roue en haut à droite) : thème Automatique / Clair / Sombre, fond animé ou fixe, catégories personnalisées (29 icônes au choix, ou n'importe quel emoji du clavier avec la case « + »), début des mois, export JSON/CSV, import JSON.
-- **Interface** : police DM Sans, barre d'onglets flottante avec le « + » au centre, fond « vivant » aux couleurs du logo (rose, violet, bleu, lagon, or) qui passe d'une couleur à l'autre en fondu toutes les 30 s, jauges noires (blanches en sombre) dont le fond prend la couleur du moment, fenêtres de saisie qui montent avec un léger rebond et se ferment en les glissant vers le bas, coche animée après un ajout.
+- **Réglages** (roue en haut à droite) : thème Automatique / Clair / Sombre, catégories personnalisées et leurs **sous-catégories** (29 icônes au choix, ou n'importe quel emoji du clavier avec la case « + »), début des mois, export JSON/CSV, import JSON.
+- **Sous-catégories** : une catégorie de dépense peut se préciser (Sport › Foot, Salle, Équipement ; Logement › Loyer, Électricité, Eau, Charges…). C'est facultatif : après avoir choisi la catégorie, une seconde rangée de pastilles propose ses sous-catégories (« Aucune » par défaut). Le plafond reste celui de la catégorie ; l'onglet Budgets montre la répartition par sous-catégorie, l'Historique affiche « Sport › Foot » et la recherche trouve aussi les sous-catégories. Elles se gèrent dans les Réglages (lien sous chaque catégorie de dépense) et partent dans l'export CSV (colonne « Sous-catégorie »).
+- **Interface** : police système (SF Pro sur iPhone), fond neutre (gris clair, noir en sombre), cartes bordées d'un fin liseré de verre, barre d'onglets en **verre liquide** avec une goutte qui glisse d'un onglet à l'autre (ressort physique), boutons qui s'enfoncent et rebondissent sous le doigt. Les catégories sont dessinées en **icônes en relief** (« pâte douce », `icones.js`) et les grandes cartes portent une **illustration** (`illustrations.js`) : cartes bancaires sur un halo rose pour le solde, cadran à aiguille pour le budget du mois, bocal qui se remplit de pièces pour l'épargne, courbe pour le PEA. Les illustrations penchent sous le doigt ; glisser la carte du solde sur le côté change de mois. Les animations respectent le réglage « Réduire les animations » du téléphone.
 - **PWA** : l'app s'installe sur l'écran d'accueil et fonctionne hors connexion (police comprise). Comme une application, la page ne se zoome pas.
 
 Technologies : HTML, CSS et JavaScript « vanilla » (modules ES), sans framework, sans dépendance et sans étape de build.
@@ -95,11 +96,10 @@ budget_app/
 ├── css/
 │   └── style.css       Variables de thème (clair/sombre), mise en page mobile-first, composants
 ├── icons/              Icône (deux cartes sombres en relief, bande rose → bleu, puce dorée) : SVG + PNG carrés 180, 192, 512 px
-├── fonts/              Police DM Sans (woff2) et sa licence OFL
 ├── js/
 │   ├── app.js          Point d'entrée : état de l'interface, actions, navigation
 │   ├── store.js        Couche d'accès aux données de budget (localStorage)
-│   ├── preferences.js  Préférences d'affichage de l'appareil : thème, fond animé, mode discret
+│   ├── preferences.js  Préférences d'affichage de l'appareil : thème, mode discret
 │   ├── theme-initial.js Petit script du <head> : pose le thème avant l'affichage (pas de flash)
 │   ├── money.js        Montants : saisie → centimes → « 1 234,56 € »
 │   ├── dates.js        Dates « AAAA-MM-JJ » : mois suivant, noms de mois, « Hier »…
@@ -107,6 +107,10 @@ budget_app/
 │   ├── periodes.js     Mois « budgétaires » : à quel mois appartient une date selon les débuts de mois
 │   ├── pea.js          PEA : montant investi, valeur estimée, plus-value, avantage fiscal (fonctions pures)
 │   ├── charts.js       Graphiques SVG : barres de répartition et jauges de budget
+│   ├── souscategories.js Sous-catégories : liste proposée, migration, totaux (fonctions pures)
+│   ├── icones.js       Icônes « pâte douce » des catégories (l'emoji de la catégorie choisit l'icône)
+│   ├── illustrations.js Illustrations des grandes cartes (cartes, cadran, bocal, courbe) et leurs animations
+│   ├── animations.js   Ressort physique, appui des boutons, goutte de la barre d'onglets, gestes
 │   ├── ui.js           Briques d'interface : création d'éléments, feuille, confirmation, toast, ligne glissable
 │   ├── ecrans.js       Rendu des 5 écrans
 │   ├── formulaire.js   Feuilles de saisie : transaction, plafond/objectif, catégorie
@@ -196,7 +200,7 @@ Toutes les données sont enregistrées sous **une seule clé** `localStorage` : 
 - **Début des mois.** Un mois sans début indiqué commence le 1er ; sinon il commence à la date indiquée et se termine la veille du début du mois suivant. Le début du mois M doit tomber entre le 15 du mois précédent et le 14 du mois M : deux mois ne peuvent donc jamais se chevaucher, et une date suffit à savoir quel mois elle fait commencer. Les transactions gardent leur **vraie date** ; seul leur regroupement par mois est calculé (`moisBudgetaire()` dans `periodes.js`). Modifier ou supprimer un début de mois recalcule donc tout instantanément, sans toucher aux transactions. L'export CSV contient une colonne « Mois » avec ce mois budgétaire.
 - **PEA.** On distingue ce qui a été **investi** (investi de départ + versements − retraits, qui touchent le budget) et ce que le PEA **vaut** (relevé manuellement, sans effet sur le budget). Entre deux relevés, la valeur est **estimée** : dernier relevé + versements − retraits faits depuis, pour qu'un versement ne fasse pas croire à une perte. Le total de l'onglet Épargne utilise cette valeur, et un retrait sur le PEA est limité à cette valeur.
 - **Frais de versement (PEA).** Ils sont calculés à la saisie (arrondis au centime) et **enregistrés sur la transaction** (`frais`) : changer le taux plus tard ne modifie pas l'historique. Le montant (`montant`) va sur le PEA ; le budget du mois perd `montant + frais` (`montantDebite()` dans `calculs.js`). L'export CSV indique le montant débité et une colonne « Dont frais ».
-- **Préférences d'affichage à part.** Le thème, le fond animé et le mode discret sont propres à l'appareil : ils sont rangés sous une autre clé que les données (`preferences.js`), ne partent pas dans la sauvegarde JSON et n'en reviennent pas. Le thème est posé sur `<html>` (`data-theme`) par `theme-initial.js`, chargé dans le `<head>` avant la feuille de style : l'app s'ouvre directement dans le bon thème. En mode Automatique, elle suit le téléphone même quand il change de thème pendant qu'elle est ouverte.
+- **Préférences d'affichage à part.** Le thème et le mode discret sont propres à l'appareil : ils sont rangés sous une autre clé que les données (`preferences.js`), ne partent pas dans la sauvegarde JSON et n'en reviennent pas. Le thème est posé sur `<html>` (`data-theme`) par `theme-initial.js`, chargé dans le `<head>` avant la feuille de style : l'app s'ouvre directement dans le bon thème. En mode Automatique, elle suit le téléphone même quand il change de thème pendant qu'elle est ouverte.
 - **Mode discret.** Tous les montants passent par `formaterMontant()` (`money.js`) : un seul interrupteur (`definirMasquage()`) suffit donc à tout masquer, graphiques et messages compris. Les formulaires utilisent `formaterMontantVisible()` : on y voit ce qu'on tape.
 - **Suppression par glissement.** Pas de confirmation, mais un bouton « Annuler » qui remet la transaction telle quelle, avec son identifiant d'origine (`restaurerTransaction()`). La suppression depuis la fiche de modification garde, elle, sa confirmation.
 - **Dépense payée avec l'épargne.** Elle garde sa catégorie de dépense et porte en plus `payeAvec` (l'id du compte d'épargne). `calculerTotaux()` et `calculerTotalParCategorie()` l'ignorent (elle ne pèse pas sur le mois), `calculerSoldesEpargne()` la retire du compte, et `calculerUtilise()` l'additionne pour l'objectif. Comme un retrait, elle ne peut pas dépasser ce que contient le compte. La pastille « mouvement du mois » de la carte Épargne ne la compte pas : elle montre seulement versements − retraits. L'export CSV a une colonne « Payé avec ».
@@ -244,4 +248,5 @@ Si tu ajoutes un **nouveau fichier JS ou CSS**, pense à l'ajouter à la liste `
 
 ## 7. Crédits
 
-- Police **DM Sans** (The DM Sans Project Authors), distribuée sous licence **SIL Open Font License 1.1** : voir `fonts/OFL.txt`. Le fichier est intégré à l'app (aucun appel à Google Fonts), ce qui permet un fonctionnement hors connexion et évite d'envoyer des requêtes à un service tiers.
+- Police : celle du système (SF Pro sur iPhone, Roboto sur Android), aucun fichier de police n'est téléchargé.
+- Icônes et illustrations dessinées pour l'app en SVG (aucune image externe).

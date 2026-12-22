@@ -5,26 +5,24 @@
 // localStorage est synchrone. Ainsi, le jour où on remplace ce fichier par des appels
 // à une vraie base de données (forcément asynchrones), le reste de l'app ne change pas.
 
-import { ID_COMPTE_EPARGNE } from './calculs.js';
+import { ID_COMPTE_EPARGNE, choisirCouleur } from './calculs.js';
+import { CATEGORIES_PROPOSEES, completerCategories, identifiantDepuisNom, sousCategoriesProposees } from './souscategories.js';
 import { TAUX_FRAIS_DEFAUT } from './pea.js';
 
 const CLE_STOCKAGE = 'budget-app:donnees';
-// 2 = ajout de l'épargne ; 3 = un seul compte d'épargne (+ le PEA)
-export const VERSION_DONNEES = 3;
+// 2 = ajout de l'épargne ; 3 = un seul compte d'épargne (+ le PEA) ; 4 = sous-catégories
+export const VERSION_DONNEES = 4;
 
 // L'unique compte d'épargne (le PEA a son propre compte, créé quand on active son suivi)
 const COMPTE_EPARGNE = { id: ID_COMPTE_EPARGNE, nom: 'Épargne', emoji: '🏦', type: 'epargne', couleur: 1 };
 
-// Catégories créées au premier lancement. « couleur » = numéro de teinte (1 à 8), voir style.css
+// Catégories créées au premier lancement. « couleur » = numéro de teinte (1 à 8), voir style.css.
+// Les catégories de dépense (et leurs sous-catégories) viennent de souscategories.js.
 const CATEGORIES_PAR_DEFAUT = [
-  { id: 'logement', nom: 'Logement', emoji: '🏠', type: 'depense', couleur: 1 },
-  { id: 'courses', nom: 'Courses', emoji: '🛒', type: 'depense', couleur: 2 },
-  { id: 'transport', nom: 'Transport', emoji: '🚌', type: 'depense', couleur: 3 },
-  { id: 'loisirs', nom: 'Loisirs', emoji: '🎮', type: 'depense', couleur: 4 },
-  { id: 'sante', nom: 'Santé', emoji: '💊', type: 'depense', couleur: 5 },
-  { id: 'abonnements', nom: 'Abonnements', emoji: '📱', type: 'depense', couleur: 6 },
-  { id: 'etudes', nom: 'Études', emoji: '📚', type: 'depense', couleur: 7 },
-  { id: 'autre', nom: 'Autre', emoji: '📦', type: 'depense', couleur: 8 },
+  ...CATEGORIES_PROPOSEES.map(([nom, emoji], i) => {
+    const categorie = { id: identifiantDepuisNom(nom), nom, emoji, type: 'depense', couleur: (i % 8) + 1 };
+    return { ...categorie, sous: sousCategoriesProposees(categorie) };
+  }),
   { id: 'bourse', nom: 'Bourse', emoji: '🎓', type: 'revenu', couleur: 1 },
   { id: 'job', nom: 'Job / Alternance', emoji: '💼', type: 'revenu', couleur: 2 },
   { id: 'aides', nom: 'Aides (APL, CAF)', emoji: '🏛️', type: 'revenu', couleur: 3 },
@@ -68,6 +66,10 @@ function copier(objet) {
 export function migrer(donnees) {
   // Les champs absents (ex. « objectifs » ou « soldesInitiaux » dans d'anciennes données) prennent leur valeur par défaut
   const resultat = { ...creerDonneesInitiales(), ...donnees, version: VERSION_DONNEES };
+  // Version 4 : sous-catégories proposées, et catégories proposées qui manquaient (Logement, Sport, Moto…)
+  if ((donnees.version ?? 0) < 4) {
+    resultat.categories = completerCategories(resultat.categories, (categories) => choisirCouleur(categories, 'depense'));
+  }
   return centraliserEpargne(resultat);
 }
 
@@ -250,7 +252,8 @@ export async function supprimerRecurrente(id) {
 // Ajoute une catégorie (nom, emoji, type, couleur) et la renvoie
 export async function ajouterCategorie(champs) {
   return modifier((d) => {
-    const categorie = { id: creerId(), ...champs };
+    // Une catégorie de dépense commence sans sous-catégorie (on peut en ajouter dans les Réglages)
+    const categorie = { id: creerId(), ...(champs.type === 'depense' ? { sous: [] } : {}), ...champs };
     d.categories.push(categorie);
     return categorie;
   });
@@ -265,6 +268,30 @@ export async function supprimerCategorie(id) {
     delete d.objectifs[id];
     delete d.soldesInitiaux[id];
     if (d.pea?.compteId === id) d.pea = null;
+  });
+}
+
+/* ===================== Sous-catégories ===================== */
+
+// Ajoute une sous-catégorie ({ nom, emoji }) à une catégorie de dépense et la renvoie
+export async function ajouterSousCategorie(categorieId, champs) {
+  return modifier((d) => {
+    const categorie = trouver(d.categories, categorieId);
+    const sous = { id: creerId(), ...champs };
+    categorie.sous = [...(categorie.sous ?? []), sous];
+    return sous;
+  });
+}
+
+// Supprime une sous-catégorie. Ses transactions (et modèles mensuels) restent dans la catégorie :
+// elles perdent seulement leur sous-catégorie, aucun montant n'est perdu.
+export async function supprimerSousCategorie(categorieId, sousCategorieId) {
+  return modifier((d) => {
+    const categorie = trouver(d.categories, categorieId);
+    categorie.sous = (categorie.sous ?? []).filter((s) => s.id !== sousCategorieId);
+    for (const element of [...d.transactions, ...d.recurrentes]) {
+      if (element.sousCategorieId === sousCategorieId) element.sousCategorieId = null;
+    }
   });
 }
 

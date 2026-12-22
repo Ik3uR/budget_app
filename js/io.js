@@ -55,7 +55,9 @@ function centimesCSV(centimes) {
 // Produit un CSV (séparateur « ; », virgule décimale) que Excel et LibreOffice ouvrent directement
 export function genererCSV(donnees) {
   const categories = new Map(donnees.categories.map((c) => [c.id, c.nom]));
-  const entete = ['Date', 'Mois', 'Type', 'Catégorie', 'Montant (€)', 'Dont frais (€)', 'Note', 'Mensuelle', 'Payé avec'];
+  // Noms des sous-catégories, toutes catégories confondues (leurs identifiants sont uniques)
+  const sousCategories = new Map(donnees.categories.flatMap((c) => (c.sous ?? []).map((s) => [s.id, s.nom])));
+  const entete = ['Date', 'Mois', 'Type', 'Catégorie', 'Sous-catégorie', 'Montant (€)', 'Dont frais (€)', 'Note', 'Mensuelle', 'Payé avec'];
   const lignes = [...donnees.transactions]
     .sort((a, b) => a.date.localeCompare(b.date) || a.creeLe - b.creeLe)
     .map((t) => [
@@ -63,6 +65,7 @@ export function genererCSV(donnees) {
       moisBudgetaire(t.date, donnees.debutsMois), // mois budgétaire (peut différer de la date, ex. paye)
       LIBELLES_CSV[t.type],
       champCSV(categories.get(t.categorieId) ?? 'Sans catégorie'),
+      champCSV(sousCategories.get(t.sousCategorieId) ?? ''),
       montantCSV(t), // pas de champCSV ici : le « - » d'un montant négatif doit rester un nombre
       t.frais ? centimesCSV(t.frais) : '',
       champCSV(t.note ?? ''),
@@ -105,7 +108,22 @@ function nettoyerCategorie(c, i) {
   verifier(typeof c.nom === 'string' && c.nom.trim(), `Catégorie n°${i + 1} : nom manquant.`);
   verifier(TYPES_CATEGORIES.includes(c.type), `Catégorie « ${c.nom} » : type inconnu.`);
   const couleur = Number.isInteger(c.couleur) && c.couleur >= 1 && c.couleur <= 8 ? c.couleur : 8;
-  return { id: c.id, nom: c.nom.trim().slice(0, 40), emoji: extraireEmoji(c.emoji) ?? '📦', type: c.type, couleur };
+  const categorie = { id: c.id, nom: c.nom.trim().slice(0, 40), emoji: extraireEmoji(c.emoji) ?? '📦', type: c.type, couleur };
+  // Sous-catégories (catégories de dépense seulement) : les invalides sont ignorées.
+  // Un fichier d'avant les sous-catégories n'a pas de liste « sous » : on la laisse absente,
+  // la migration ajoutera ensuite les sous-catégories proposées.
+  if (c.type === 'depense' && Array.isArray(c.sous)) {
+    categorie.sous = c.sous
+      .filter((s) => s && typeof s.id === 'string' && s.id && typeof s.nom === 'string' && s.nom.trim())
+      .map((s) => ({ id: s.id, nom: s.nom.trim().slice(0, 40), emoji: extraireEmoji(s.emoji) ?? categorie.emoji }));
+  }
+  return categorie;
+}
+
+// Garde la sous-catégorie d'une transaction (ou d'un modèle mensuel) seulement si elle existe dans sa catégorie
+function sousCategorieValide(element, sousParCategorie) {
+  const id = element.sousCategorieId;
+  return typeof id === 'string' && sousParCategorie.get(element.categorieId)?.has(id) ? { sousCategorieId: id } : {};
 }
 
 // Vérifie que la catégorie existe et correspond au type (ex. un retrait doit viser un compte d'épargne)
@@ -123,7 +141,7 @@ function verifierPayeAvec(element, nom, typesCategories) {
 }
 
 // Valide et nettoie une transaction importée
-function nettoyerTransaction(t, i, typesCategories) {
+function nettoyerTransaction(t, i, typesCategories, sousParCategorie) {
   const nom = `Transaction n°${i + 1}`;
   verifier(t && typeof t.id === 'string' && t.id, `${nom} : identifiant manquant.`);
   verifier(TYPES_TRANSACTIONS.includes(t.type), `${nom} : type inconnu.`);
@@ -141,11 +159,12 @@ function nettoyerTransaction(t, i, typesCategories) {
     creeLe: Number.isFinite(t.creeLe) ? t.creeLe : 0,
     ...(estMontant(t.frais) ? { frais: t.frais } : {}), // frais de versement éventuels (PEA)
     ...verifierPayeAvec(t, nom, typesCategories),
+    ...sousCategorieValide(t, sousParCategorie),
   };
 }
 
 // Valide et nettoie un modèle de transaction mensuelle importé
-function nettoyerRecurrente(r, i, typesCategories) {
+function nettoyerRecurrente(r, i, typesCategories, sousParCategorie) {
   const nom = `Transaction mensuelle n°${i + 1}`;
   verifier(r && typeof r.id === 'string' && r.id, `${nom} : identifiant manquant.`);
   verifier(TYPES_TRANSACTIONS.includes(r.type), `${nom} : type inconnu.`);
@@ -158,6 +177,7 @@ function nettoyerRecurrente(r, i, typesCategories) {
     note: typeof r.note === 'string' ? r.note.slice(0, 80) : '', dernierMois: r.dernierMois,
     ...(estMontant(r.frais) ? { frais: r.frais } : {}),
     ...verifierPayeAvec(r, nom, typesCategories),
+    ...sousCategorieValide(r, sousParCategorie),
   };
 }
 
@@ -213,10 +233,11 @@ export function validerImport(objet) {
     // Les comptes d'épargne sont facultatifs : les fichiers d'avant l'épargne n'en ont pas (ils seront ajoutés)
     verifier(['depense', 'revenu'].every((type) => categories.some((c) => c.type === type)), 'Le fichier doit contenir au moins une catégorie de dépense et une de revenu.');
     const typesCategories = new Map(categories.map((c) => [c.id, c.type]));
+    const sousParCategorie = new Map(categories.map((c) => [c.id, new Set((c.sous ?? []).map((s) => s.id))]));
 
-    const transactions = objet.transactions.map((t, i) => nettoyerTransaction(t, i, typesCategories));
+    const transactions = objet.transactions.map((t, i) => nettoyerTransaction(t, i, typesCategories, sousParCategorie));
     verifierIdsUniques(transactions, 'transactions');
-    const recurrentes = (Array.isArray(objet.recurrentes) ? objet.recurrentes : []).map((r, i) => nettoyerRecurrente(r, i, typesCategories));
+    const recurrentes = (Array.isArray(objet.recurrentes) ? objet.recurrentes : []).map((r, i) => nettoyerRecurrente(r, i, typesCategories, sousParCategorie));
     verifierIdsUniques(recurrentes, 'transactions mensuelles');
     // Un lien vers un modèle mensuel absent du fichier est simplement retiré
     const idsRecurrentes = new Set(recurrentes.map((r) => r.id));

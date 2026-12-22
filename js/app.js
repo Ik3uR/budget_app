@@ -16,7 +16,7 @@ import {
 import { formaterMontant, formaterMontantSigne, definirMasquage } from './money.js';
 import { lirePreferences, enregistrerPreference, appliquerPreferences, suivreThemeSysteme } from './preferences.js';
 import { afficherToast, informer, demanderConfirmation, fermerFeuille } from './ui.js';
-import {
+import { ouvrirFormulaireSousCategories,
   ouvrirFormulaireTransaction, ouvrirFormulaireMontantCible, ouvrirFormulaireCategorie, ouvrirFormulaireCompte,
   ouvrirFormulaireDebutMois, ouvrirFormulaireReleve, ouvrirFormulaireParametresPea,
 } from './formulaire.js';
@@ -197,6 +197,7 @@ function modeleDepuis(valeurs) {
     jour: Number(valeurs.date.slice(8, 10)),
     frais: fraisPour(valeurs),
     payeAvec: valeurs.payeAvec,
+    sousCategorieId: valeurs.sousCategorieId,
   };
 }
 
@@ -600,6 +601,35 @@ async function supprimerCategorie(categorie) {
   }
 }
 
+// Gère les sous-catégories d'une catégorie de dépense (feuille qui reste ouverte)
+function gererSousCategories(categorie) {
+  const listeAJour = () => etat.donnees.categories.find((c) => c.id === categorie.id)?.sous ?? [];
+  ouvrirFormulaireSousCategories({
+    categorie: { ...categorie, sous: [...(categorie.sous ?? [])] },
+    surAjouter: async (nom) => {
+      // L'icône reprend celle de la catégorie (on peut toujours la reconnaître dans la liste)
+      const ok = await executer(() => store.ajouterSousCategorie(categorie.id, { nom, emoji: categorie.emoji }));
+      if (!ok) return false;
+      await rafraichir();
+      return listeAJour();
+    },
+    surSupprimer: async (sous) => {
+      const nombre = etat.donnees.transactions.filter((t) => t.sousCategorieId === sous.id).length;
+      const ok = await demanderConfirmation({
+        titre: `Supprimer « ${sous.nom} » ?`,
+        message: nombre > 0
+          ? `Ses ${nombre} dépense${nombre > 1 ? 's' : ''} resteront dans « ${categorie.nom} », sans sous-catégorie.`
+          : `Elle sera retirée de « ${categorie.nom} ».`,
+        libelleValider: 'Supprimer',
+        danger: true,
+      });
+      if (!ok || !(await executer(() => store.supprimerSousCategorie(categorie.id, sous.id)))) return false;
+      await rafraichir();
+      return listeAJour();
+    },
+  });
+}
+
 // Arrête une transaction mensuelle (les transactions déjà créées restent)
 async function arreterRecurrente(modele) {
   const nom = modele.note || etat.donnees.categories.find((c) => c.id === modele.categorieId)?.nom || 'Transaction';
@@ -716,6 +746,7 @@ const actions = {
   supprimerDebutMois,
   ajouterCategorie: ouvrirAjoutCategorie,
   supprimerCategorie,
+  gererSousCategories,
   arreterRecurrente,
   exporterJSON,
   exporterCSV,
