@@ -108,3 +108,93 @@ window.addEventListener('resize', () => {
   positionGoutte = null;
   placerGoutte();
 });
+
+/* ===================== Illustrations qui s'inclinent sous le doigt ===================== */
+
+// Pendant l'appui sur une illustration, elle penche vers le doigt (effet 3D) et un reflet suit le doigt.
+// Au relâchement, elle revient à plat avec un rebond (transition « ressort » du CSS, section 24.9).
+function incliner(zone, x, y) {
+  const dessin = zone.querySelector('svg');
+  const cadre = zone.getBoundingClientRect();
+  const nx = ((x - cadre.left) / cadre.width) * 2 - 1; // -1 (gauche) à 1 (droite)
+  const ny = ((y - cadre.top) / cadre.height) * 2 - 1; // -1 (haut) à 1 (bas)
+  zone.classList.add('carte__image--penchee');
+  dessin.style.transform = `perspective(700px) rotateY(${nx * 14}deg) rotateX(${-ny * 11}deg) scale(1.04)`;
+  zone.style.setProperty('--reflet-x', `${(nx + 1) * 50}%`);
+  zone.style.setProperty('--reflet-y', `${(ny + 1) * 50}%`);
+}
+
+function redresser(zone) {
+  zone.classList.remove('carte__image--penchee');
+  const dessin = zone.querySelector('svg');
+  if (dessin) dessin.style.transform = '';
+}
+
+export function brancherInclinaison() {
+  if (mouvementReduit.matches) return;
+  let zone = null;
+  document.addEventListener('pointerdown', (evenement) => {
+    zone = evenement.target.closest('.carte__image');
+    if (zone) incliner(zone, evenement.clientX, evenement.clientY);
+  });
+  document.addEventListener('pointermove', (evenement) => {
+    if (zone) incliner(zone, evenement.clientX, evenement.clientY);
+  });
+  const fin = () => {
+    if (zone) redresser(zone);
+    zone = null;
+  };
+  for (const evenement of ['pointerup', 'pointercancel']) document.addEventListener(evenement, fin);
+  // Le doigt part en défilement : on redresse tout de suite
+  document.addEventListener('scroll', fin, { passive: true, capture: true });
+}
+
+/* ===================== Glisser la carte du solde pour changer de mois ===================== */
+
+// La carte suit le doigt à l'horizontale (avec un peu de résistance). Au-delà de 70 px, on change de mois :
+// la nouvelle carte arrive du côté opposé avec un ressort. Sinon, la carte revient en place.
+// changer(sens) : sens = 1 (mois suivant, glissé vers la gauche) ou -1 (mois précédent)
+export function brancherGlisserMois(changer) {
+  let geste = null;
+  document.addEventListener('pointerdown', (evenement) => {
+    const carte = evenement.target.closest('.vitrine');
+    if (!carte || evenement.target.closest('button')) return;
+    geste = { carte, x0: evenement.clientX, y0: evenement.clientY, horizontal: null, dx: 0 };
+  });
+  document.addEventListener('pointermove', (evenement) => {
+    if (!geste) return;
+    const dx = evenement.clientX - geste.x0;
+    const dy = evenement.clientY - geste.y0;
+    // On décide une seule fois si le geste est horizontal (changer de mois) ou vertical (défiler la page)
+    if (geste.horizontal === null && Math.hypot(dx, dy) > 10) geste.horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+    if (!geste.horizontal) return;
+    geste.dx = dx;
+    geste.carte.style.transition = 'none';
+    geste.carte.style.transform = `translateX(${dx * 0.6}px) rotate(${dx * 0.012}deg)`;
+  });
+  const fin = () => {
+    if (!geste) return;
+    const { carte, dx, horizontal } = geste;
+    geste = null;
+    if (!horizontal) return;
+    carte.style.transition = '';
+    if (Math.abs(dx) > 70) {
+      const sens = dx < 0 ? 1 : -1;
+      changer(sens);
+      // L'écran a été redessiné : la nouvelle carte du solde arrive du côté d'où vient le doigt
+      const nouvelle = document.querySelector('.vitrine');
+      if (nouvelle) animerRessort(nouvelle, sens * 110, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.012}deg)` }), { raideur: 220, amorti: 22 });
+    } else {
+      animerRessort(carte, dx * 0.6, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.012}deg)` }));
+    }
+    // Ce geste ne doit pas compter comme un toucher (il ouvrirait ce qui est sous le doigt)
+    // (sur iPhone, un glissé ne produit en général pas de clic : on retire le blocage peu après)
+    if (Math.abs(dx) > 10) {
+      const bloquer = (e) => e.stopPropagation();
+      document.addEventListener('click', bloquer, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', bloquer, { capture: true }), 350);
+    }
+  };
+  document.addEventListener('pointerup', fin);
+  document.addEventListener('pointercancel', fin);
+}

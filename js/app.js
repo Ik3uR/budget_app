@@ -23,7 +23,8 @@ import {
 import { calculerValeurEstimee, trierReleves, fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { montantAvecCentimes, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
 import { genererJSON, genererCSV, telecharger, nomFichier, validerImport } from './io.js';
-import { brancherAppuis, placerGoutte } from './animations.js';
+import { brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois } from './animations.js';
+import { animerIllustrations } from './illustrations.js';
 
 // État de l'interface (les données elles-mêmes viennent toujours de store.js)
 const etat = {
@@ -107,7 +108,7 @@ function rendre() {
     preferences: etat.preferences,
     actions,
   });
-  if (etat.ecran === 'accueil') animerAccueil(conteneur);
+  animerEcran(conteneur);
   document.querySelectorAll('.ecran').forEach((ecran) => {
     ecran.hidden = ecran.dataset.ecran !== etat.ecran;
   });
@@ -120,14 +121,18 @@ function rendre() {
 
 /* ===================== Animations de l'accueil ===================== */
 
-// Faut-il jouer l'animation d'entrée au prochain affichage de l'accueil ? (ouverture, onglet, mois)
+// Faut-il jouer l'animation d'entrée au prochain affichage ? (ouverture, onglet, mois)
 let entreePrevue = true;
 // Dernier solde affiché : le compteur part de là quand le solde change
 let soldeAffiche = null;
 const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-function animerAccueil(conteneur) {
-  const montant = conteneur.querySelector('.carte-solde__montant');
+// Animations à chaque affichage d'un écran : les cartes montent en cascade, le solde défile,
+// l'aiguille du cadran et les pièces du bocal se mettent en mouvement
+function animerEcran(conteneur) {
+  animerIllustrations(conteneur);
+  // Seul le solde de l'accueil porte « data-valeur » : c'est lui qui défile
+  const montant = conteneur.querySelector('.carte-solde__montant[data-valeur]');
   const cible = montant ? Number(montant.dataset.valeur) : null;
   if (mouvementReduit.matches) {
     soldeAffiche = cible;
@@ -808,6 +813,9 @@ function bloquerZoom() {
 async function demarrer() {
   bloquerZoom();
   brancherAppuis();
+  brancherInclinaison();
+  // Glisser la carte du solde sur le côté change de mois (vers la gauche : le mois suivant)
+  brancherGlisserMois((sens) => changerMois(sens));
   appliquerPreferences(etat.preferences);
   definirMasquage(etat.preferences.discret);
   // En mode « Automatique », le thème suit le téléphone en direct

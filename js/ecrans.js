@@ -4,7 +4,7 @@
 // Elle redessine entièrement l'écran à partir des données (aucun état caché dans le DOM).
 // Les clics sont transmis à app.js via les fonctions de « actions ».
 
-import { creer, remplir, etatVide, badgeCategorie, icone, rendreGlissable } from './ui.js';
+import { creer, remplir, etatVide, badgeCategorie, iconeCategorie, icone, rendreGlissable } from './ui.js';
 import { THEMES } from './preferences.js';
 import { formaterMontant, formaterMontantCourt, formaterMontantSigne } from './money.js';
 import { nomDuMoisSeul, nomDuMois, libelleJour, aujourdhui, decalerMois, dateLongue, dateCourte, ecartJours } from './dates.js';
@@ -16,6 +16,8 @@ import {
   calculerSoldesEpargne, montantDebite, ID_COMPTE_EPARGNE, estPayeeParEpargne, calculerUtilise, rechercherDansNotes,
 } from './calculs.js';
 import { creerGraphiqueBarres, creerJauge, infosNiveau, creerBarreObjectif, creerGraphiqueEvolution } from './charts.js';
+import { TEINTES, illustrationCartes, illustrationCadran, illustrationBocal, illustrationCourbe } from './illustrations.js';
+import { versElement } from './icones.js';
 
 /* ===================== Outils communs ===================== */
 
@@ -29,9 +31,9 @@ function indexerCategories(categories) {
 }
 
 // Bloc « libellé + montant » pour une jauge de budget, ex. « 180 € / 250 € »
-function enTeteJauge(titre, etat) {
+function enTeteJauge(titre, etat, icone = null) {
   return creer('div', { class: 'jauge__entete' },
-    creer('span', { class: 'jauge__titre' }, titre),
+    creer('span', { class: 'jauge__titre' }, icone, icone && ' ', titre),
     creer('span', { class: 'jauge__montants montant' },
       creer('strong', {}, formaterMontantCourt(etat.depense)), ` / ${formaterMontantCourt(etat.plafond)}`),
   );
@@ -51,13 +53,64 @@ function piedJauge(etat) {
   );
 }
 
-// Jauge complète (titre, montants, barre colorée, pied)
-export function creerBlocJauge(titre, etat) {
+// Jauge complète (titre, montants, barre colorée, pied) ; icone : élément facultatif devant le titre
+export function creerBlocJauge(titre, etat, icone = null) {
   return creer('div', { class: 'jauge' },
-    enTeteJauge(titre, etat),
+    enTeteJauge(titre, etat, icone),
     creerJauge(etat, `${titre} : ${formaterMontant(etat.depense)} sur ${formaterMontant(etat.plafond)}, ${etat.pourcentage} %`),
     piedJauge(etat),
   );
+}
+
+/* ===================== Grandes cartes illustrées ===================== */
+
+// Style d'une carte qui porte une touche de couleur (teinte du logo : rose, bleu, or, violet…)
+function touche(teinte) {
+  return `--touche: ${TEINTES[teinte][2]}`;
+}
+
+// L'illustration en haut d'une grande carte, posée sur un halo de la couleur de la carte.
+// code : le SVG produit par illustrations.js (aucun texte saisi par l'utilisateur dedans)
+function imageCarte(code) {
+  return creer('div', { class: 'carte__image', 'aria-hidden': 'true' }, versElement(identifiantsUniques(code)));
+}
+
+// Les dessins nomment leurs dégradés (id="j-boitier"…). Les écrans cachés restent dans la page : si deux dessins
+// portent le même id, le navigateur peut prendre celui de l'écran caché, qui ne s'affiche pas → l'objet
+// apparaît sans couleur. On ajoute donc un numéro unique à chaque id (et à ses usages « url(#…) »).
+let numeroDessin = 0;
+function identifiantsUniques(code) {
+  const suffixe = `-d${numeroDessin++}`;
+  return code.replace(/id="([^"]+)"/g, `id="$1${suffixe}"`).replace(/url\(#([^)]+)\)/g, `url(#$1${suffixe})`);
+}
+
+// Carte « produit » : illustration, surtitre en couleur, titre, texte, et un bouton pilule en bas
+function carteProduit({ teinte, illustration, surtitre, titre, texte, bouton }) {
+  return creer('div', { class: 'carte carte--illustree produit', style: touche(teinte) },
+    imageCarte(illustration),
+    creer('div', { class: 'produit__corps' },
+      creer('p', { class: 'produit__surtitre' }, surtitre),
+      creer('p', { class: 'produit__titre montant' }, titre),
+      texte && creer('p', { class: 'produit__texte' }, texte)),
+    bouton && creer('div', { class: 'produit__pied' }, bouton));
+}
+
+// Bouton pilule (teinté par la couleur de la carte)
+function pilule(texte, onclick, secondaire = false) {
+  return creer('button', { type: 'button', class: `pilule${secondaire ? ' pilule--secondaire' : ''}`, onclick }, texte);
+}
+
+// Carte du budget global, avec le cadran à aiguille : « 597,31 € restants »
+function carteCadran(etat, surtitre, cle, actions) {
+  const reste = etat.plafond - etat.depense;
+  return carteProduit({
+    teinte: 'bleu',
+    illustration: illustrationCadran('bleu', etat.pourcentage).replace('<svg ', `<svg data-cle="${cle}" `),
+    surtitre,
+    titre: reste >= 0 ? `${formaterMontant(reste)} restants` : `Dépassé de ${formaterMontant(-reste)}`,
+    texte: `${formaterMontant(etat.depense)} dépensés sur ${formaterMontantCourt(etat.plafond)}`,
+    bouton: pilule('Modifier', () => actions.modifierBudget(null)),
+  });
 }
 
 /* ===================== Accueil ===================== */
@@ -84,7 +137,8 @@ function carteSolde(totaux, mois, cumul, discret, actions) {
     creer('span', { class: 'heros__total-label' }, creer('span', { 'aria-hidden': 'true' }, symbole), ` ${libelle}`),
     creer('span', { class: 'heros__total-montant montant' }, formaterMontantCourtArrondi(montant)));
   // Chiffre principal : ce qu'il y a sur le compte (solde cumulé jusqu'à la fin du mois affiché)
-  return creer('div', { class: 'carte carte-solde heros' },
+  return creer('div', { class: 'carte carte-solde heros vitrine carte--illustree', style: touche('rose') },
+    imageCarte(illustrationCartes('rose')),
     creer('div', { class: 'heros__entete' },
       creer('p', { class: 'carte-solde__label' }, 'Solde du compte'),
       boutonDiscret(discret, actions)),
@@ -116,10 +170,10 @@ export function montantAvecCentimes(texte) {
 }
 
 // Carte du budget global (si défini), avec sa jauge
-function carteBudgetGlobal(donnees, totaux) {
+function carteBudgetGlobal(donnees, totaux, actions) {
   if (!donnees.budgetGlobal) return null;
   const etat = calculerEtatBudget(totaux.depenses, donnees.budgetGlobal);
-  return creer('div', { class: 'carte' }, creerBlocJauge('Budget du mois', etat));
+  return carteCadran(etat, 'Budget du mois', 'accueil', actions);
 }
 
 // Carte « Dépenses par catégorie » avec le graphique en barres
@@ -134,7 +188,7 @@ function carteRepartition(duMois, categorie, mois, actions) {
   const lignes = totaux.map(({ categorieId, total }) => {
     const c = categorie(categorieId);
     return {
-      emoji: c.emoji,
+      emoji: iconeCategorie(c),
       libelle: c.nom,
       valeur: total,
       couleur: `var(--serie-${c.couleur})`,
@@ -166,7 +220,7 @@ export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, 
   remplir(conteneur,
     carteSolde(totaux, mois, cumul, discret, actions),
     duMois.length === 0 ? vide : [
-      carteBudgetGlobal(donnees, totaux),
+      carteBudgetGlobal(donnees, totaux, actions),
       carteRepartition(duMois, indexerCategories(donnees.categories), mois, actions),
     ],
     carteNouveauMois(donnees, mois, moisCourant, actions),
@@ -197,7 +251,7 @@ function barreFiltres(categories, filtre, actions) {
   }, contenu);
   return creer('div', { class: 'filtres', role: 'group', 'aria-label': 'Filtrer par catégorie' },
     bouton(null, 'Toutes'),
-    categories.map((c) => bouton(c.id, [creer('span', { 'aria-hidden': 'true' }, c.emoji), ` ${c.nom}`])),
+    categories.map((c) => bouton(c.id, [iconeCategorie(c, 20), ` ${c.nom}`])),
   );
 }
 
@@ -339,15 +393,14 @@ function carteBudgetGlobalEditable(donnees, totalDepenses, actions) {
         'Définir un budget global'));
   }
   const etat = calculerEtatBudget(totalDepenses, donnees.budgetGlobal);
-  return creer('button', { type: 'button', class: 'carte carte--bouton', onclick: () => actions.modifierBudget(null), 'aria-label': `Modifier le budget global, ${formaterMontant(etat.depense)} sur ${formaterMontant(etat.plafond)}` },
-    creerBlocJauge('Budget global', etat));
+  return carteCadran(etat, 'Budget global du mois', 'budgets', actions);
 }
 
 // Ligne d'une catégorie avec plafond : jauge cliquable
 function ligneBudget(categorie, etat, actions) {
   return creer('li', {},
     creer('button', { type: 'button', class: 'ligne-budget', onclick: () => actions.modifierBudget(categorie.id) },
-      creerBlocJauge(`${categorie.emoji} ${categorie.nom}`, etat)));
+      creerBlocJauge(categorie.nom, etat, iconeCategorie(categorie))));
 }
 
 // Ligne d'une catégorie sans plafond : dépensé ce mois-ci + invitation
@@ -533,9 +586,14 @@ function puceDuMois(mois, net) {
 
 // Carte « héros » du compte épargne : solde en grand, mouvement du mois, objectif, boutons rapides
 function carteCompteEpargne(compte, solde, soldeInitial, objectif, utilise, net, mois, actions) {
-  return creer('div', { class: 'carte carte-solde heros' },
+  // Le bocal se remplit selon l'avancée vers l'objectif (vide s'il n'y en a pas)
+  const avance = Math.max(solde, 0) + utilise;
+  const remplissage = objectif ? Math.min(100, pourcentage(avance, objectif)) : 0;
+  const bocal = illustrationBocal('or', remplissage, objectif ? `de ${formaterMontantCourt(objectif)}` : 'sans objectif');
+  return creer('div', { class: 'carte carte-solde heros carte--illustree', style: touche('or') },
+    imageCarte(bocal),
     creer('div', { class: 'heros__entete' },
-      creer('p', { class: 'carte-solde__label' }, `${compte.emoji} Compte épargne`),
+      creer('p', { class: 'carte-solde__label' }, 'Compte épargne'),
       creer('button', { type: 'button', class: 'heros__lien', onclick: () => actions.modifierCompte(compte.id) }, 'Modifier')),
     creer('p', { class: 'carte-solde__montant montant' }, montantAvecCentimes(formaterMontant(solde))),
     creer('div', { class: 'heros__mois' }, puceDuMois(mois, net)),
@@ -544,8 +602,8 @@ function carteCompteEpargne(compte, solde, soldeInitial, objectif, utilise, net,
       : creer('button', { type: 'button', class: 'heros__lien heros__lien--bloc', onclick: () => actions.modifierCompte(compte.id) },
         soldeInitial ? '+ Fixer un objectif' : '+ Indiquer le solde actuel et un objectif'),
     creer('div', { class: 'heros__actions' },
-      creer('button', { type: 'button', class: 'bouton', onclick: () => actions.ajouterEpargne('epargne', compte.id) }, 'Verser'),
-      creer('button', { type: 'button', class: 'bouton bouton--secondaire', onclick: () => actions.ajouterEpargne('retrait', compte.id) }, 'Retirer')),
+      pilule('Verser', () => actions.ajouterEpargne('epargne', compte.id)),
+      pilule('Retirer', () => actions.ajouterEpargne('retrait', compte.id), true)),
   );
 }
 
@@ -670,9 +728,11 @@ function cartePea(pea, resume, transactions, actions) {
   const total = (libelle, texte) => creer('div', { class: 'heros__total' },
     creer('span', { class: 'heros__total-label' }, libelle),
     creer('span', { class: 'heros__total-montant montant' }, texte));
-  return creer('div', { class: 'carte carte-solde heros' },
+  const pastilleCourbe = pv?.pourMille !== null && pv?.pourMille !== undefined ? textePourcentDixiemes(pv.pourMille) : '';
+  return creer('div', { class: 'carte carte-solde heros carte--illustree', style: touche('violet') },
+    imageCarte(illustrationCourbe('violet', pastilleCourbe)),
     creer('div', { class: 'heros__entete' },
-      creer('p', { class: 'carte-solde__label' }, `📈 PEA${resume.valeur !== null && resume.releve && resume.valeur !== resume.releve.valeur ? ' · valeur estimée' : ''}`),
+      creer('p', { class: 'carte-solde__label' }, `PEA${resume.valeur !== null && resume.releve && resume.valeur !== resume.releve.valeur ? ' · valeur estimée' : ''}`),
       creer('button', { type: 'button', class: 'heros__lien', onclick: actions.parametresPea }, 'Paramètres')),
     creer('p', { class: 'carte-solde__montant montant' }, montantAvecCentimes(formaterMontant(valeur))),
     creer('div', { class: 'heros__mois' }, pastille),
@@ -681,8 +741,8 @@ function cartePea(pea, resume, transactions, actions) {
       total('Frais payés', formaterMontantCourtArrondi(totalFrais(transactions, pea.compteId))),
       total('5 ans le', texteFiscalCourt(pea.dateOuverture))),
     creer('div', { class: 'heros__actions' },
-      creer('button', { type: 'button', class: 'bouton', onclick: () => actions.ajouterReleve() }, 'Faire le point'),
-      creer('button', { type: 'button', class: 'bouton bouton--secondaire', onclick: () => actions.ajouterEpargne('epargne', pea.compteId) }, 'Verser')),
+      pilule('Faire le point', () => actions.ajouterReleve()),
+      pilule('Verser', () => actions.ajouterEpargne('epargne', pea.compteId), true)),
   );
 }
 

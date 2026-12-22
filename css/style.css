@@ -2162,6 +2162,98 @@ body { background: var(--fond); letter-spacing: -0.012em; }
 :root[data-theme="dark"] .toast { background: rgba(44, 44, 48, 0.82); }
 .toast__action { background: color-mix(in srgb, var(--texte) 10%, transparent); color: var(--texte); }
 
+/* Les dessins (illustrations, icônes « pâte douce ») ne sont pas des icônes au trait :
+   on annule la règle « svg » de la base (section 2), sinon chaque forme prendrait un contour */
+.carte__image svg, svg.objet { fill: #000; stroke: none; stroke-width: 1; }
+
+/* ----- 24.9 Grandes cartes illustrées : un objet en relief posé sur un halo de couleur ----- */
+/* La couleur de la carte arrive par --touche (posée par ecrans.js) : halo, surtitre et boutons la reprennent */
+.carte--illustree { overflow: hidden; padding-top: 0; }
+.carte__image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 190px;
+  margin: 0 -20px 6px;
+  /* Le halo : une lumière de la couleur de la carte derrière l'objet, comme un projecteur sur un produit */
+  background: radial-gradient(52% 62% at 50% 56%, color-mix(in srgb, var(--touche) var(--halo), transparent), transparent 72%);
+  touch-action: pan-y;
+}
+:root { --halo: 30%; }
+:root[data-theme="dark"] { --halo: 42%; }
+.carte__image svg { width: 100%; max-width: 318px; height: 100%; overflow: visible; transition: transform 0.8s cubic-bezier(0.2, 1.7, 0.4, 1); }
+.carte__image--penchee svg { transition: transform 0.15s ease-out; }
+/* Le reflet qui suit le doigt quand on penche l'illustration */
+.carte__image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at var(--reflet-x, 50%) var(--reflet-y, 50%), rgba(255, 255, 255, 0.28), transparent 38%);
+  transition: opacity 0.35s;
+}
+.carte__image--penchee::after { opacity: 1; }
+/* Texte en couleur : la teinte vive en sombre, foncée d'un tiers en clair (sinon l'or se lit mal sur du blanc) */
+.carte--illustree { --touche-texte: color-mix(in srgb, var(--touche) 68%, #000); }
+:root[data-theme="dark"] .carte--illustree { --touche-texte: var(--touche); }
+.carte--illustree .carte-solde__label, .produit__surtitre { color: var(--touche-texte); font-weight: 700; }
+
+/* La carte du solde (« vitrine ») : tout est centré, le solde au milieu */
+.vitrine { text-align: center; touch-action: pan-y; }
+.vitrine .heros__entete { justify-content: center; position: relative; }
+.vitrine .heros__oeil { position: absolute; right: 0; top: 50%; margin: -22px -10px 0 0; }
+.vitrine .heros__mois { justify-content: center; }
+.vitrine .heros__totaux { text-align: center; }
+.vitrine .heros__total { align-items: center; }
+.vitrine .heros__total + .heros__total { box-shadow: -0.5px 0 0 var(--bordure); }
+
+/* Carte « produit » : surtitre, titre, texte, puis un pied avec le bouton */
+.produit { padding-bottom: 0; }
+.produit__surtitre { font-size: 0.9375rem; }
+.produit__titre { margin-top: 2px; font-family: var(--police-titre); font-size: 1.75rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; white-space: normal; }
+.produit__texte { margin-top: 4px; color: var(--texte-2); font-size: 0.9375rem; }
+.produit__pied { display: flex; justify-content: flex-end; margin: 16px -20px 0; padding: 12px 20px; background: color-mix(in srgb, var(--texte) 3%, transparent); box-shadow: inset 0 0.5px 0 var(--bordure); }
+
+/* Boutons pilules : la couleur de la carte, très diluée, avec le texte dans la même couleur */
+.pilule {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--touche, var(--texte)) 16%, transparent);
+  color: var(--touche-texte, var(--texte));
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.pilule--secondaire { background: color-mix(in srgb, var(--texte) 8%, transparent); color: var(--texte); }
+.heros__actions .pilule { width: 100%; }
+.heros__lien { color: var(--touche-texte, var(--texte-2)); }
+/* Barre d'objectif dans la couleur de la carte */
+.carte--illustree .barre-svg rect:not(.barre-svg__piste):not(.barre-svg__utilise) { fill: var(--touche); }
+
+/* ----- 24.10 Listes, puces, recherche, segments ----- */
+.filtre, .puce { border: 0; background: var(--surface); box-shadow: var(--carte-ombre), inset 0 0 0 0.5px var(--carte-liseré); }
+:root[data-theme="dark"] .filtre, :root[data-theme="dark"] .puce { background: #1c1c1e; }
+.filtre[aria-pressed="true"], :root[data-theme="dark"] .filtre[aria-pressed="true"] { background: var(--texte); color: var(--fond); }
+.filtre .objet--petit { vertical-align: -5px; margin-left: -4px; }
+.objet--petit { display: inline-block; vertical-align: -5px; }
+.objet--emoji { display: inline-grid; place-items: center; font-size: 1.5rem; line-height: 1; }
+.badge .objet--emoji { font-size: 1.375rem; }
+.badge .objet { width: 30px; height: 30px; overflow: visible; }
+.jauge__titre .objet--petit { margin-right: 2px; }
+.graphique__nom .objet--petit { margin-right: 2px; }
+.segment:not(.segment--onglets) { background: color-mix(in srgb, var(--texte) 8%, transparent); border: 0; }
+.segment:not(.segment--onglets) input:checked + label { background: var(--surface); color: var(--texte); border: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+:root[data-theme="dark"] .segment:not(.segment--onglets) input:checked + label { background: rgba(255, 255, 255, 0.2); }
+/* Dans une feuille (fond déjà gris en sombre), les puces sont de simples pastilles grises */
+.feuille .puce, :root[data-theme="dark"] .feuille .puce { background: color-mix(in srgb, var(--texte) 8%, transparent); box-shadow: none; }
+/* Pastilles de catégorie de la saisie : l'icône dessinée sur un halo de la couleur de la catégorie */
+.pastille__emoji .objet { width: 24px; height: 24px; overflow: visible; }
+.emoji label .objet { width: 34px; height: 34px; overflow: visible; }
+.interrupteur input:checked { background: #34c759; }
+.interrupteur input:checked::after { background: #ffffff; }
+
 .noscript {
   padding: 24px;
   text-align: center;
