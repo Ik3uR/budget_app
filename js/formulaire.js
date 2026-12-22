@@ -1,7 +1,7 @@
 // Feuilles de saisie (transaction, plafond, objectif, catégorie, PEA…).
 // Transaction : une saisie en 3 gestes → « + », taper le montant au pavé, toucher une catégorie, valider.
 
-import { creer, ouvrirFeuille, fermerFeuille } from './ui.js';
+import { creer, ouvrirFeuille, fermerFeuille, iconeCategorie, couleurCategorie } from './ui.js';
 import { parserMontant, centimesVersSaisie, formaterMontantVisible as formaterMontant } from './money.js';
 import { aujourdhui, estDateValide, nomDuMois, dateLongue, libelleJour } from './dates.js';
 import { moisCommencantLe, bornesDebut } from './periodes.js';
@@ -80,10 +80,10 @@ function categorieParDefaut(famille) {
 function creerPastilles(categories, famille, categorieChoisie) {
   const pastilles = categories
     .filter((c) => c.type === famille)
-    .map((c) => creer('div', { class: 'pastille', style: `--couleur: var(--serie-${c.couleur ?? 8})` },
+    .map((c) => creer('div', { class: 'pastille', style: `--couleur: ${couleurCategorie(c)}` },
       creer('input', { type: 'radio', name: 'categorie', id: `cat-${c.id}`, value: c.id, checked: c.id === categorieChoisie }),
       creer('label', { for: `cat-${c.id}` },
-        creer('span', { class: 'pastille__emoji', 'aria-hidden': 'true' }, c.emoji),
+        creer('span', { class: 'pastille__emoji', 'aria-hidden': 'true' }, iconeCategorie(c, 24)),
         c.nom),
     ));
   return creer('fieldset', { class: 'pastilles', id: 'pastilles' },
@@ -381,7 +381,8 @@ export function ouvrirFormulaireCategorie({ type, nomExiste, surValider }) {
     creer('div', { class: 'emoji emoji--perso' }, choixPerso, champPerso),
     EMOJIS.map((emoji, i) => creer('div', { class: 'emoji' },
       creer('input', { type: 'radio', name: 'emoji', id: `emoji-${i}`, value: emoji, checked: i === 0 }),
-      creer('label', { for: `emoji-${i}` }, emoji))));
+      // On montre l'icône dessinée ; l'emoji reste écrit pour les lecteurs d'écran
+      creer('label', { for: `emoji-${i}`, 'aria-label': emoji }, iconeCategorie({ emoji }, 34)))));
   const formulaire = creer('form', { class: 'formulaire', novalidate: true },
     // Pas d'« Épargne » ici : il n'y a qu'un compte d'épargne (et le PEA), on n'en crée pas d'autres
     creerSelecteurType(type, { options: FAMILLES.filter(([valeur]) => valeur !== 'epargne'), libelle: 'Type de catégorie' }),

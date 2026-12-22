@@ -5,7 +5,7 @@
 //  - hors ligne (ou réseau trop lent), on sert la copie gardée en cache.
 // Avantage : pas besoin de vider le cache à la main pendant le développement.
 
-const VERSION = 'v13';
+const VERSION = 'v14';
 const NOM_CACHE = `mon-budget-${VERSION}`;
 const DELAI_RESEAU_MS = 3000; // au-delà, on considère le réseau comme indisponible
 
@@ -23,6 +23,8 @@ const FICHIERS_APP = [
   './js/charts.js',
   './js/ui.js',
   './js/animations.js',
+  './js/icones.js',
+  './js/illustrations.js',
   './js/ecrans.js',
   './js/formulaire.js',
   './js/io.js',

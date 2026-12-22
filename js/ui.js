@@ -1,6 +1,8 @@
 // Composants d'interface génériques : création d'éléments, feuille modale, confirmation, toast.
 // Ce fichier ne connaît pas les données métier : il fournit des briques aux autres modules.
 
+import { iconeDeCategorie, iconePourEmoji, couleurIcone } from './icones.js';
+
 /**
  * Crée un élément HTML en une ligne.
  * Les textes passent par des nœuds texte (jamais innerHTML) : un nom de catégorie
@@ -48,12 +50,24 @@ export function icone(...traces) {
   return svg;
 }
 
-// Pastille ronde colorée avec l'emoji d'une catégorie
+// Couleur d'une catégorie : celle de son icône dessinée si elle en a une, sinon sa teinte (1 à 8)
+export function couleurCategorie(categorie) {
+  return couleurIcone(iconePourEmoji(categorie?.emoji)) ?? `var(--serie-${categorie?.couleur ?? 8})`;
+}
+
+// Petite icône d'une catégorie (dessinée en « pâte douce », ou son emoji), à mettre devant un nom
+export function iconeCategorie(categorie, taille = 22) {
+  const element = iconeDeCategorie(categorie, taille);
+  element.classList.add('objet--petit');
+  return element;
+}
+
+// Carré arrondi avec l'icône d'une catégorie, posée sur un halo de sa couleur
 export function badgeCategorie(categorie) {
   return creer(
     'span',
-    { class: 'badge', style: `--couleur: var(--serie-${categorie?.couleur ?? 8})`, 'aria-hidden': 'true' },
-    categorie?.emoji ?? '❔',
+    { class: 'badge', style: `--couleur: ${couleurCategorie(categorie)}`, 'aria-hidden': 'true' },
+    iconeDeCategorie(categorie, 30),
   );
 }
 
