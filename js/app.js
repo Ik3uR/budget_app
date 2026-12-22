@@ -23,7 +23,10 @@ import {
 import { calculerValeurEstimee, trierReleves, fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { nomMoisPuce, montantAvecCentimes, contenuDetail, contenuCategorie, rendreAccueil, rendreHistorique, rendreEpargne, rendreBudgets, rendreReglages } from './ecrans.js';
 import { genererJSON, genererCSV, telecharger, nomFichier, validerImport } from './io.js';
-import { brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois, placerCurseurs, animerBarres, animerFeuille } from './animations.js';
+import {
+  brancherAppuis, placerGoutte, brancherInclinaison, brancherGlisserMois, placerCurseurs, animerBarres, animerFeuille,
+  sortirEcran, entrerEcran, animerChangementMois, brancherCarrousels, suivreTitre, brancherGlisserOnglets, changerAvecCercle,
+} from './animations.js';
 import { animerIllustrations } from './illustrations.js';
 
 // État de l'interface (les données elles-mêmes viennent toujours de store.js)
@@ -75,13 +78,6 @@ function rendreEnTete() {
   document.getElementById('bouton-reglages').setAttribute('aria-pressed', String(etat.ecran === 'reglages'));
 }
 
-// Quand le grand titre sort de l'écran, la barre du haut (titre en petit, centré) apparaît en fondu
-function suivreDefilement() {
-  const mettreAJour = () => document.body.classList.toggle('defile', window.scrollY > 44);
-  window.addEventListener('scroll', mettreAJour, { passive: true });
-  mettreAJour();
-}
-
 // Fonctions de rendu de chaque écran
 const RENDUS = {
   accueil: rendreAccueil,
@@ -119,8 +115,11 @@ function rendre() {
 
 /* ===================== Animations de l'accueil ===================== */
 
-// Faut-il jouer l'animation d'entrée au prochain affichage ? (ouverture, onglet, mois)
-let entreePrevue = true;
+// Animation à jouer au prochain affichage :
+//   { type: 'ecran', sens } → entrée en cascade (ouverture de l'app, changement d'onglet)
+//   { type: 'mois', sens }  → la carte du solde et les blocs arrivent du côté du mois choisi
+//   null → simple rafraîchissement (après un ajout…) : rien ne bouge
+let entreePrevue = { type: 'ecran', sens: 1 };
 // Dernier solde affiché : le compteur part de là quand le solde change
 let soldeAffiche = null;
 const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -131,23 +130,18 @@ function animerEcran(conteneur) {
   animerIllustrations(conteneur);
   placerCurseurs(conteneur);
   animerBarres(conteneur);
+  brancherCarrousels(conteneur);
   // Seul le solde de l'accueil porte « data-valeur » : c'est lui qui défile
   const montant = conteneur.querySelector('.vitrine__montant[data-valeur]');
   const cible = montant ? Number(montant.dataset.valeur) : null;
   if (mouvementReduit.matches) {
     soldeAffiche = cible;
-    entreePrevue = false;
+    entreePrevue = null;
     return;
   }
-  // Entrée : la classe déclenche les animations CSS (cartes, barres, pastille).
-  // Pour un simple rafraîchissement (ex. après un ajout), on l'enlève : sinon les nouvelles
-  // cartes, recréées dans le même conteneur, rejoueraient l'animation à chaque fois.
-  conteneur.classList.remove('entree');
-  if (entreePrevue) {
-    void conteneur.offsetWidth; // force le navigateur à « oublier » l'ancienne animation
-    conteneur.classList.add('entree');
-    entreePrevue = false;
-  }
+  if (entreePrevue?.type === 'ecran') entrerEcran(conteneur, document.getElementById('grand-titre'), entreePrevue.sens);
+  if (entreePrevue?.type === 'mois') animerChangementMois(conteneur, entreePrevue.sens);
+  entreePrevue = null;
   if (montant) {
     compter(montant, soldeAffiche ?? 0, cible);
     soldeAffiche = cible;
@@ -155,7 +149,7 @@ function animerEcran(conteneur) {
 }
 
 // Fait défiler le solde de « depart » à « arrivee » (en centimes) en ~0,8 s, en ralentissant à la fin
-function compter(element, depart, arrivee) {
+function compter(element, depart, arrivee, ecrire = (valeur) => montantAvecCentimes(formaterMontant(valeur))) {
   if (depart === arrivee) return;
   const duree = 800;
   const debut = performance.now();
@@ -163,7 +157,7 @@ function compter(element, depart, arrivee) {
     const t = Math.min(1, (maintenant - debut) / duree);
     const lissage = 1 - (1 - t) ** 3; // « ease-out » cubique
     const valeur = Math.round(depart + (arrivee - depart) * lissage);
-    element.replaceChildren(...montantAvecCentimes(formaterMontant(valeur)));
+    element.replaceChildren(...ecrire(valeur));
     if (t < 1 && element.isConnected) requestAnimationFrame(etape);
   };
   requestAnimationFrame(etape);
@@ -608,6 +602,9 @@ function voirDetail(cle) {
   const titre = cle === 'budget' ? 'Budget du mois' : (etat.donnees.categories.find((c) => c.id === cle)?.nom ?? 'Catégorie');
   const corps = ouvrirFeuille(titre, contenuDetail(cle, { donnees: etat.donnees, mois: etat.mois, actions }), { classe: 'feuille--detail' });
   animerFeuille(corps);
+  // Le total défile depuis 0, comme le solde de l'accueil
+  const total = corps.querySelector('.detail__montant[data-valeur]');
+  if (total && !mouvementReduit.matches) compter(total, 0, Number(total.dataset.valeur), (valeur) => [formaterMontant(valeur)]);
 }
 
 // Ouvre (ou redessine) la feuille d'une catégorie (Réglages) : plafond, sous-catégories, suppression
@@ -794,8 +791,9 @@ const actions = {
   basculerDiscret() {
     changerPreference('discret', !etat.preferences.discret);
   },
+  // La nouvelle apparence s'ouvre en cercle depuis le doigt
   changerTheme(theme) {
-    changerPreference('theme', theme);
+    changerAvecCercle(() => changerPreference('theme', theme));
   },
 };
 
@@ -810,11 +808,22 @@ function changerPreference(nom, valeur) {
 /* ===================== Navigation ===================== */
 
 // Change d'écran (onglets du bas)
-function changerEcran(nomEcran) {
-  if (nomEcran !== etat.ecran) entreePrevue = true;
+// Ordre des écrans de gauche à droite (pour savoir de quel côté le nouvel écran arrive)
+const ORDRE_ECRANS = ['accueil', 'historique', 'epargne', 'budgets', 'reglages'];
+let enRoute = false; // un changement d'écran est en cours (on ignore les touchers en rafale)
+
+// Change d'écran : l'ancien glisse et s'efface, puis le nouveau entre en cascade
+async function changerEcran(nomEcran) {
+  if (nomEcran === etat.ecran) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (enRoute) return;
+  enRoute = true;
+  const sens = Math.sign(ORDRE_ECRANS.indexOf(nomEcran) - ORDRE_ECRANS.indexOf(etat.ecran)) || 1;
+  await sortirEcran(document.getElementById(`ecran-${etat.ecran}`), document.getElementById('grand-titre'), sens);
+  entreePrevue = { type: 'ecran', sens };
   etat.ecran = nomEcran;
-  rendre();
   window.scrollTo(0, 0);
+  rendre();
+  enRoute = false;
 }
 
 // Avance ou recule d'un mois (n = 1 ou -1), ou revient au mois actuel (n = 0)
@@ -825,9 +834,9 @@ function changerMois(n) {
 // Affiche un mois précis (« AAAA-MM »), choisi avec les puces des mois
 function allerAuMois(mois) {
   if (mois === etat.mois) return;
+  entreePrevue = { type: 'mois', sens: mois > etat.mois ? 1 : -1 };
   etat.mois = mois;
   etat.filtre = null;
-  entreePrevue = true;
   rendre();
 }
 
@@ -871,7 +880,8 @@ async function demarrer() {
   bloquerZoom();
   brancherAppuis();
   brancherInclinaison();
-  suivreDefilement();
+  suivreTitre();
+  brancherGlisserOnglets(changerEcran);
   // Glisser la carte du solde sur le côté change de mois (vers la gauche : le mois suivant)
   brancherGlisserMois((sens) => changerMois(sens));
   appliquerPreferences(etat.preferences);

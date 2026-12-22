@@ -1,6 +1,7 @@
 // Composants d'interface génériques : création d'éléments, feuille modale, confirmation, toast.
 // Ce fichier ne connaît pas les données métier : il fournit des briques aux autres modules.
 
+import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort } from './animations.js';
 import { iconeDeCategorie, iconePourEmoji, couleurIcone } from './icones.js';
 
 /**
@@ -143,7 +144,18 @@ export function ouvrirFeuille(titre, contenu, { classe = null, valider = false }
   const corps = document.getElementById('feuille-corps');
   remplir(corps, contenu);
   corps.scrollTop = 0;
-  if (!feuille.open) feuille.showModal();
+  // Une feuille en train de redescendre (ex. on valide un plafond depuis la feuille d'une catégorie,
+  // qui se rouvre aussitôt) : on annule sa descente et elle reprend sa place
+  if (enFermeture) {
+    jetonFermeture++;
+    enFermeture = false;
+    feuille.getAnimations().forEach((animation) => animation.cancel());
+    document.body.classList.add('feuille-ouverte');
+  }
+  if (!feuille.open) {
+    feuille.showModal();
+    animerOuvertureFeuille(feuille); // elle monte sur un ressort, l'app recule derrière
+  }
   // On place le focus sur le champ marqué autofocus ; s'il est pré-rempli, on sélectionne
   // son contenu pour que la première frappe remplace la valeur au lieu de s'y ajouter
   const champ = corps.querySelector('[autofocus]');
@@ -153,8 +165,18 @@ export function ouvrirFeuille(titre, contenu, { classe = null, valider = false }
 }
 
 // Ferme la feuille
-export function fermerFeuille() {
-  if (feuille.open) feuille.close();
+// Ferme la feuille : elle redescend d'abord (depuisY : là où le doigt l'a laissée), puis se ferme vraiment
+let enFermeture = false;
+let jetonFermeture = 0; // change si la feuille est rouverte pendant sa descente : la fermeture prévue est alors oubliée
+export function fermerFeuille(depuisY = 0) {
+  if (!feuille.open || enFermeture) return;
+  enFermeture = true;
+  const jeton = ++jetonFermeture;
+  animerFermetureFeuille(feuille, () => {
+    if (jeton !== jetonFermeture) return;
+    enFermeture = false;
+    if (feuille.open) feuille.close();
+  }, depuisY);
 }
 
 // Le ✓ de l'en-tête envoie le formulaire de la feuille (comme son bouton principal)
@@ -172,48 +194,39 @@ feuille.addEventListener('close', () => {
   document.getElementById('feuille-corps').replaceChildren();
   feuille.style.transform = '';
   feuille.classList.remove('feuille--relache');
+  document.body.classList.remove('feuille-ouverte'); // (fermée avec la touche Échap, par exemple)
 });
 
-// Fermeture en faisant glisser la feuille vers le bas (depuis la poignée ou le titre).
+// Fermeture en faisant glisser la feuille vers le bas (depuis la poignée, l'en-tête ou la grande icône).
+// Elle suit le doigt ; vers le haut, elle résiste (elle ne monte que d'un cinquième du geste).
+// Lâchée assez bas (130 px) ou lancée vite vers le bas : elle se ferme. Sinon elle revient sur un ressort.
 // Pointer Events : un seul code pour le doigt, la souris et le stylet.
 function brancherGlissementFeuille() {
-  const zones = feuille.querySelectorAll('.feuille__poignee, .feuille__entete');
-  // (les boutons ✕ et ✓ de l'en-tête gardent leur clic normal : voir « debut »)
-  let depart = null; // position verticale du doigt au début du geste
-  let decalage = 0;
-
-  const debut = (evenement) => {
-    if (evenement.target.closest('button')) return; // le bouton ✕ garde son clic normal
-    depart = evenement.clientY;
-    decalage = 0;
-    feuille.classList.remove('feuille--relache');
-    evenement.currentTarget.setPointerCapture(evenement.pointerId);
+  let geste = null;
+  feuille.addEventListener('pointerdown', (evenement) => {
+    if (!evenement.target.closest('.feuille__poignee, .feuille__entete, .apercu')) return;
+    if (evenement.target.closest('button, input')) return; // les boutons ✕ et ✓ gardent leur clic normal
+    geste = { y0: evenement.clientY, t0: performance.now(), dy: 0, actif: false, id: evenement.pointerId };
+  });
+  feuille.addEventListener('pointermove', (evenement) => {
+    if (!geste || evenement.pointerId !== geste.id) return;
+    geste.dy = evenement.clientY - geste.y0;
+    if (!geste.actif && Math.abs(geste.dy) < 6) return;
+    if (!geste.actif) { geste.actif = true; feuille.setPointerCapture(evenement.pointerId); }
+    const y = geste.dy > 0 ? geste.dy : geste.dy * 0.2;
+    feuille.style.transform = `translateY(${y}px)`;
+  });
+  const fin = (evenement) => {
+    if (!geste || evenement.pointerId !== geste.id) return;
+    const { dy, actif, t0 } = geste;
+    geste = null;
+    if (!actif) return;
+    const vitesse = dy / Math.max(1, performance.now() - t0); // en px par milliseconde
+    if (dy > 130 || vitesse > 0.8) fermerFeuille(Math.max(0, dy));
+    else animerRessort(feuille, dy > 0 ? dy : dy * 0.2, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 340, amorti: 26 });
   };
-  const deplacement = (evenement) => {
-    if (depart === null) return;
-    decalage = Math.max(0, evenement.clientY - depart); // on ne la tire que vers le bas
-    feuille.style.transform = `translateY(${decalage}px)`;
-  };
-  const fin = () => {
-    if (depart === null) return;
-    depart = null;
-    feuille.classList.add('feuille--relache');
-    // Assez tirée (plus d'un quart de sa hauteur, ou 120 px) : elle se ferme en glissant jusqu'en bas
-    if (decalage > Math.min(120, feuille.offsetHeight / 4)) {
-      // Sans animation (réglage « réduire les animations »), on ferme tout de suite
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return fermerFeuille();
-      feuille.style.transform = 'translateY(100%)';
-      feuille.addEventListener('transitionend', fermerFeuille, { once: true });
-    } else {
-      feuille.style.transform = ''; // sinon elle reprend sa place
-    }
-  };
-  for (const zone of zones) {
-    zone.addEventListener('pointerdown', debut);
-    zone.addEventListener('pointermove', deplacement);
-    zone.addEventListener('pointerup', fin);
-    zone.addEventListener('pointercancel', fin);
-  }
+  feuille.addEventListener('pointerup', fin);
+  feuille.addEventListener('pointercancel', fin);
 }
 brancherGlissementFeuille();
 

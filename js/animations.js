@@ -43,7 +43,7 @@ export function animerRessort(element, de, a, versStyle, options) {
 /* ===================== Appui : ce qu'on touche s'enfonce ===================== */
 
 // Éléments qui réagissent au toucher
-const TOUCHABLES = 'button, .vitrine, label.recherche';
+const TOUCHABLES = 'button, .produit, .vitrine, label.recherche';
 let enfonce = null;
 
 function relacher() {
@@ -168,9 +168,11 @@ export function brancherGlisserMois(changer) {
     // On décide une seule fois si le geste est horizontal (changer de mois) ou vertical (défiler la page)
     if (geste.horizontal === null && Math.hypot(dx, dy) > 10) geste.horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
     if (!geste.horizontal) return;
+    relacher(); // la carte suit le doigt : elle ne reste pas « enfoncée »
     geste.dx = dx;
     geste.carte.style.transition = 'none';
-    geste.carte.style.transform = `translateX(${dx * 0.6}px) rotate(${dx * 0.012}deg)`;
+    geste.carte.style.transform = `translateX(${dx * 0.6}px) rotate(${dx * 0.02}deg)`;
+    geste.carte.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 600));
   });
   const fin = () => {
     if (!geste) return;
@@ -178,14 +180,13 @@ export function brancherGlisserMois(changer) {
     geste = null;
     if (!horizontal) return;
     carte.style.transition = '';
+    carte.style.opacity = '';
     if (Math.abs(dx) > 70) {
       const sens = dx < 0 ? 1 : -1;
+      // L'écran est redessiné ; la nouvelle carte arrive du côté d'où vient le doigt (animerChangementMois)
       changer(sens);
-      // L'écran a été redessiné : la nouvelle carte du solde arrive du côté d'où vient le doigt
-      const nouvelle = document.querySelector('.vitrine');
-      if (nouvelle) animerRessort(nouvelle, sens * 110, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.012}deg)` }), { raideur: 220, amorti: 22 });
     } else {
-      animerRessort(carte, dx * 0.6, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.012}deg)` }));
+      animerRessort(carte, dx * 0.6, 0, (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.02}deg)` }), { raideur: 200, amorti: 20 });
     }
     // Ce geste ne doit pas compter comme un toucher (il ouvrirait ce qui est sous le doigt)
     // (sur iPhone, un glissé ne produit en général pas de clic : on retire le blocage peu après)
@@ -258,4 +259,165 @@ export function animerFeuille(corps) {
   if (depasse && !mouvementReduit.matches) {
     setTimeout(() => depasse.animate([0, -5, 4.5, -3.5, 2.2, -1, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-out' }), 1200);
   }
+}
+
+/* ===================== Changer d'écran : l'ancien s'efface, le nouveau entre en cascade ===================== */
+// Comme dans la maquette animée : l'écran quitte la scène en glissant un peu du côté opposé (0,15 s),
+// puis le titre et chaque bloc du nouvel écran arrivent l'un après l'autre, du côté de l'onglet touché.
+// sens : 1 (onglet à droite), -1 (onglet à gauche)
+
+// Sortie de l'écran actuel ; renvoie une promesse résolue quand il a disparu
+export function sortirEcran(conteneur, titre, sens) {
+  if (mouvementReduit.matches || !conteneur) return Promise.resolve();
+  const sortie = [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-sens * 24}px)` }];
+  titre?.animate(sortie, { duration: 150, easing: 'ease-in' });
+  return conteneur.animate(sortie, { duration: 150, easing: 'ease-in' }).finished.catch(() => {});
+}
+
+// Entrée en cascade : chaque bloc part de 28 px sur le côté, 14 px plus bas, et se pose avec un léger rebond
+export function entrerEcran(conteneur, titre, sens) {
+  if (mouvementReduit.matches) return;
+  const dx = sens * 28;
+  [titre, ...conteneur.children].filter(Boolean).slice(0, 12).forEach((element, i) => element.animate(
+    [{ opacity: 0, transform: `translate(${dx}px, 14px) scale(0.985)` }, { opacity: 1, transform: 'none' }],
+    { duration: 560, delay: i * 38, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.12)', fill: 'backwards' },
+  ));
+}
+
+/* ===================== Changer de mois : la nouvelle carte arrive du bon côté ===================== */
+// Sur l'accueil, la carte du solde arrive en glissant depuis le côté (elle penche un peu et s'éclaire) ;
+// sur les autres écrans, les blocs glissent de 30 px. Le ressort est volontairement un peu lent :
+// on voit la page « rentrer ». sens : 1 (mois suivant), -1 (mois précédent)
+export function animerChangementMois(conteneur, sens) {
+  if (mouvementReduit.matches) return;
+  const vitrine = conteneur.querySelector('.vitrine');
+  if (vitrine) {
+    animerRessort(vitrine, sens * 140, 0,
+      (x) => ({ transform: `translateX(${x}px) rotate(${x * 0.02}deg)`, opacity: 1 - Math.min(0.6, Math.abs(x) / 300) }),
+      { raideur: 150, amorti: 19 });
+  }
+  // Les blocs sous la carte suivent, un peu après (les puces des mois restent en place)
+  [...conteneur.children].filter((el) => !el.classList.contains('puces') && el !== vitrine).slice(0, 6)
+    .forEach((element, n) => element.animate(
+      [{ opacity: 0.2, transform: `translateX(${sens * 40}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 620, delay: 60 + n * 45, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'backwards' },
+    ));
+}
+
+/* ===================== Carrousels : la carte qui s'éloigne rétrécit, l'illustration glisse moins vite ===================== */
+// Effet de profondeur (parallaxe) : pendant le défilement, chaque carte rapetisse un peu en s'éloignant
+// et son illustration glisse en sens inverse, comme si elle était derrière une vitre.
+export function brancherCarrousels(conteneur) {
+  for (const carrousel of conteneur.querySelectorAll('.carrousel')) {
+    const maj = () => {
+      const base = carrousel.getBoundingClientRect().left + 20;
+      for (const carte of carrousel.children) {
+        const cadre = carte.getBoundingClientRect();
+        const k = Math.max(-1, Math.min(1, (cadre.left - base) / cadre.width)); // -1 à gauche, 0 en place, 1 à droite
+        carte.style.scale = String(1 - Math.abs(k) * 0.06);
+        const dessin = carte.querySelector('.produit__image svg');
+        if (dessin) dessin.style.translate = `${-k * 40}px 0`;
+      }
+    };
+    if (!mouvementReduit.matches) carrousel.addEventListener('scroll', () => requestAnimationFrame(maj), { passive: true });
+    maj();
+  }
+}
+
+/* ===================== Le grand titre se replie dans la barre du haut ===================== */
+// En défilant, le grand titre s'efface progressivement pendant que le petit titre centré apparaît.
+// Tiré vers le bas (au-dessus du haut de page), le grand titre grossit un peu, comme sur iOS.
+export function suivreTitre() {
+  const titre = document.getElementById('grand-titre');
+  const barre = document.getElementById('barre-titre');
+  const bord = document.querySelector('.bord-haut');
+  const maj = () => {
+    const y = window.scrollY;
+    const p = Math.min(1, Math.max(0, (y - 14) / 36)); // 0 en haut, 1 une fois le titre passé
+    titre.style.opacity = String(1 - p);
+    barre.style.opacity = String(p);
+    bord.style.opacity = String(p);
+    titre.style.transform = y < 0 ? `scale(${1 + Math.min(0.25, -y / 320)})` : '';
+  };
+  window.addEventListener('scroll', maj, { passive: true });
+  maj();
+}
+
+/* ===================== Les feuilles : elles montent sur un ressort, l'app recule derrière ===================== */
+// À l'ouverture, la page derrière rapetisse et s'arrondit (comme une carte posée sous la feuille),
+// la barre d'onglets descend hors de l'écran. La feuille, elle, monte avec un ressort.
+export function animerOuvertureFeuille(feuille) {
+  document.body.classList.add('feuille-ouverte');
+  document.querySelector('.app').style.transformOrigin = `50% ${window.scrollY + window.innerHeight / 2}px`;
+  animerRessort(feuille, window.innerHeight, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 280, amorti: 27 });
+}
+
+// Fermeture : la feuille redescend (depuis là où le doigt l'a laissée), puis fermer() la ferme vraiment
+export function animerFermetureFeuille(feuille, fermer, depuisY = 0) {
+  document.body.classList.remove('feuille-ouverte');
+  if (mouvementReduit.matches) { fermer(); return; }
+  feuille.animate([{ transform: `translateY(${depuisY}px)` }, { transform: `translateY(${window.innerHeight}px)` }],
+    { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.8, 0.6)', fill: 'forwards' })
+    .finished.then((animation) => { fermer(); animation.cancel(); }, fermer);
+}
+
+/* ===================== La goutte suit le doigt le long de la barre d'onglets ===================== */
+// On peut faire glisser le doigt sur la barre : la goutte de verre le suit (un peu gonflée),
+// et au relâchement on va sur l'onglet sous la goutte. aller(cible) : change d'écran.
+export function brancherGlisserOnglets(aller) {
+  const onglets = document.querySelector('.onglets');
+  const goutte = document.querySelector('.onglets__goutte');
+  let geste = null;
+  onglets.addEventListener('pointerdown', (evenement) => {
+    geste = { x0: evenement.clientX, actif: false, id: evenement.pointerId, vise: null };
+  });
+  onglets.addEventListener('pointermove', (evenement) => {
+    if (!geste || evenement.pointerId !== geste.id) return;
+    if (!geste.actif && Math.abs(evenement.clientX - geste.x0) < 8) return;
+    if (!geste.actif) { geste.actif = true; onglets.setPointerCapture(evenement.pointerId); }
+    const cadre = onglets.getBoundingClientRect();
+    const largeur = onglets.querySelector('.onglet').offsetWidth;
+    const x = Math.max(4, Math.min(cadre.width - largeur - 4, evenement.clientX - cadre.left - largeur / 2));
+    goutte.style.opacity = '1';
+    goutte.style.transform = `translateX(${x}px) scale(1.12, 1.08)`;
+    positionGoutte = x;
+    const boutons = [...onglets.querySelectorAll('.onglet')];
+    geste.vise = boutons[Math.max(0, Math.min(boutons.length - 1, Math.round((x - 4) / largeur)))];
+  });
+  const fin = (evenement) => {
+    if (!geste || evenement.pointerId !== geste.id) return;
+    const { actif, vise } = geste;
+    geste = null;
+    if (!actif || !vise) return;
+    // Le glissé ne doit pas aussi compter comme un toucher sur l'onglet de départ
+    const bloquer = (e) => e.stopPropagation();
+    onglets.addEventListener('click', bloquer, { capture: true, once: true });
+    setTimeout(() => onglets.removeEventListener('click', bloquer, { capture: true }), 80);
+    aller(vise.dataset.cible);
+    placerGoutte();
+  };
+  onglets.addEventListener('pointerup', fin);
+  onglets.addEventListener('pointercancel', fin);
+}
+
+/* ===================== Le thème change en cercle, depuis le doigt ===================== */
+// Avec les « View Transitions » du navigateur : on photographie la page, on applique le thème,
+// puis la nouvelle apparence s'ouvre en cercle à partir de l'endroit touché.
+let dernierToucher = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+document.addEventListener('pointerdown', (e) => { dernierToucher = { x: e.clientX, y: e.clientY }; }, true);
+export function changerAvecCercle(appliquer) {
+  if (!document.startViewTransition || mouvementReduit.matches) { appliquer(); return; }
+  const { x, y } = dernierToucher;
+  const rayon = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  document.startViewTransition(appliquer).ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${rayon}px at ${x}px ${y}px)`] },
+    { duration: 600, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+  )).catch(() => {});
+}
+
+/* ===================== Petits retours ===================== */
+// Le montant grossit d'un cran à chaque touche du pavé
+export function pulser(element) {
+  if (mouvementReduit.matches || !element) return;
+  element.animate([{ transform: 'scale(1.07)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
 }

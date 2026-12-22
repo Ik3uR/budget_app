@@ -458,3 +458,48 @@ svg.plein { fill: currentColor; stroke: none; }
 .interrupteur-case:focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; }
 .formulaire--transaction .pave { margin-top: 10px; }
 .formulaire--transaction .feuille__actions:not(:has(.bouton:not(.visuellement-cache))) { display: none; }
+
+/* ----- 14. Mouvement (maquette animée) ----- */
+/* Feuille ouverte : l'app recule (plus petite, coins arrondis) sur un fond noir, la barre d'onglets descend,
+   la roue s'efface. La feuille, elle, monte sur un ressort (js/animations.js) : on coupe l'ancienne animation CSS. */
+body { transition: background-color 0.4s; }
+.app { transition: transform 0.5s cubic-bezier(0.2, 1, 0.3, 1), border-radius 0.5s; }
+body.feuille-ouverte { background: #000; }
+body.feuille-ouverte .app { transform: scale(0.92) translateY(8px); border-radius: 28px; overflow: hidden; background: var(--fond); }
+.profil { transition: opacity 0.3s, transform 0.45s cubic-bezier(0.25, 1.5, 0.45, 1); }
+body.feuille-ouverte .profil { opacity: 0; pointer-events: none; }
+.barre { transition: transform 0.45s cubic-bezier(0.2, 1, 0.3, 1); }
+body.feuille-ouverte .barre { transform: translateY(160%); }
+.feuille[open] { animation: none; }
+.feuille__poignee, .feuille__entete, .apercu { touch-action: none; }
+/* Les écrans entrent en cascade par JavaScript (selon le côté de l'onglet) : l'ancienne entrée CSS est coupée */
+.entree :is(.vitrine, .produit, .info, .tuile, .groupe, .bilan, .fiche, .section) { animation: none; }
+.grand-titre { transform-origin: 20px 60%; }
+.defile .barre-titre, .defile .bord-haut { opacity: unset; }
+.barre-titre, .bord-haut { transition: none; }
+/* Carrousels : la mise à l'échelle suit le défilement (pas de transition, sinon elle traîne derrière le doigt) */
+.carrousel > .produit { transform-origin: 50% 60%; }
+.produit__image svg, .vitrine__image svg { will-change: transform; }
+/* Barre d'onglets : on peut y faire glisser le doigt (la goutte suit) */
+.onglets { touch-action: none; }
+/* Le thème s'ouvre en cercle : on coupe le fondu par défaut des View Transitions */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+/* ----- 15. Verre liquide sur les cartes : la pastille du solde et le second bouton des cartes ----- */
+/* Le verre est teinté par la carte (comme chez Apple) : un reflet en haut, un bord lumineux, une ombre douce */
+.vitrine__puce, .produit .pilule--verre { position: relative; isolation: isolate; -webkit-backdrop-filter: blur(7px) saturate(210%); backdrop-filter: blur(7px) saturate(210%); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); }
+.vitrine__puce::before, .produit .pilule--verre::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(130% 90% at 35% -10%, rgba(255, 255, 255, 0.45), transparent 60%);
+}
+.vitrine__puce::after, .produit .pilule--verre::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; padding: 1px;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.2) 35%, transparent 60%, rgba(255, 255, 255, 0.5));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+:root[data-theme="dark"] :is(.vitrine__puce, .produit .pilule--verre)::before { background: radial-gradient(130% 90% at 35% -10%, rgba(255, 255, 255, 0.18), transparent 60%); }
+:root[data-theme="dark"] :is(.vitrine__puce, .produit .pilule--verre)::after { background: linear-gradient(140deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.1) 35%, transparent 60%, rgba(255, 255, 255, 0.25)); }
+/* Appui : on s'enfonce, le verre gonfle, tout rebondit au relâchement */
+.presse { transform: scale(0.95) !important; transition-duration: 0.12s !important; transition-timing-function: ease-out !important; }
+:is(.produit, .vitrine, .info, .rang--lien, label.recherche).presse { transform: scale(0.975) !important; }
+.verre.presse { transform: scale(1.1) !important; filter: brightness(1.1); }

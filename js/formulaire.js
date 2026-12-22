@@ -8,6 +8,7 @@ import { moisCommencantLe, bornesDebut } from './periodes.js';
 import { fraisDuVersement, TAUX_FRAIS_DEFAUT } from './pea.js';
 import { typeDeCategorie, ID_COMPTE_EPARGNE } from './calculs.js';
 import { extraireEmoji } from './emoji.js';
+import { pulser } from './animations.js';
 
 // Les trois grandes familles (aussi utilisées pour les catégories)
 const FAMILLES = [['depense', 'Dépense'], ['revenu', 'Revenu'], ['epargne', 'Épargne']];
@@ -160,6 +161,7 @@ function creerPave(champ) {
       valeur = valeur === '0' ? touche : valeur + touche;
     }
     champ.value = valeur;
+    pulser(champ.closest('.montant-saisie')); // le montant grossit d'un cran à chaque touche
     // Les écouteurs « input » (largeur du champ, frais, message d'erreur) se déclenchent comme au clavier
     champ.dispatchEvent(new Event('input', { bubbles: true }));
   };
