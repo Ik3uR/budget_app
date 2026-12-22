@@ -624,3 +624,5 @@ body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-l
 .categorie-choisie__nom { flex: 1; font-size: 1.0625rem; font-weight: 600; }
 .categorie-choisie__changer { display: inline-flex; align-items: center; gap: 2px; font-size: 0.9375rem; color: var(--texte-2); }
 .categorie-choisie__changer svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* La grille qui s'efface se place en position absolue dans le formulaire (le reste remonte en glissant) */
+.formulaire--transaction { position: relative; }

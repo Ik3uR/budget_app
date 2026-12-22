@@ -273,10 +273,28 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   /* --- La grille des catégories se replie une fois la catégorie choisie ---
      La grille de 3 lignes pousse le pavé tout en bas : sur téléphone, on ne voyait plus le montant en tapant.
      Dès qu'une catégorie est choisie, la grille se replie en une ligne (icône, nom, « Changer ») et le pavé
-     remonte. Toucher cette ligne redéplie la grille. */
+     remonte. Toucher cette ligne redéplie la grille.
+
+     Pour que ce soit fluide, on n'anime jamais la hauteur (le navigateur devrait recalculer toute la feuille
+     à chaque image, d'où des à-coups). On utilise la technique « FLIP » : on note la position de chaque bloc,
+     on applique le changement d'un coup, puis chaque bloc qui a bougé repart visuellement de son ancienne
+     place et glisse jusqu'à la nouvelle avec un simple « transform », que le téléphone anime sans effort. */
   const resume = formulaire.querySelector('#categorie-choisie');
-  const HAUTEUR_RESUME = 58; // px : hauteur de la ligne repliée (vers laquelle la grille se tasse)
   const lent = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const GLISSEMENT = { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
+  // Photographie la position verticale de chaque bloc du formulaire (repéré par son id, ou sa classe)
+  const cleBloc = (bloc) => bloc.id || bloc.className;
+  const photographier = () => new Map([...formulaire.children].map((bloc) => [cleBloc(bloc), bloc.getBoundingClientRect().top]));
+  // Après le changement : chaque bloc déplacé glisse depuis son ancienne position
+  const glisserDepuis = (photo) => {
+    if (lent()) return;
+    for (const bloc of formulaire.children) {
+      const avant = photo.get(cleBloc(bloc));
+      if (avant === undefined || bloc.hidden || getComputedStyle(bloc).position === 'absolute') continue;
+      const ecart = avant - bloc.getBoundingClientRect().top;
+      if (Math.abs(ecart) > 0.5) bloc.animate([{ transform: `translateY(${ecart}px)` }, { transform: 'none' }], GLISSEMENT);
+    }
+  };
   // Remplit la ligne repliée avec la catégorie cochée ; faux si aucune n'est cochée
   const majResume = () => {
     const coche = formulaire.querySelector('input[name="categorie"]:checked');
@@ -291,38 +309,40 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
       creer('span', { class: 'categorie-choisie__changer' }, 'Changer', icone('M9 18l6-6-6-6')));
     return true;
   };
+  // Replie la grille. La grille ne disparaît pas d'un coup : elle sort du flux (position absolue, à sa place)
+  // et s'efface en se tassant un peu pendant que la ligne repliée apparaît et que tout le reste remonte.
+  // (à appeler entre photographier() et glisserDepuis())
   const replier = (anime = true) => {
     const grille = formulaire.querySelector('#pastilles');
     if (grille.hidden || !majResume()) return;
-    const montrer = () => {
+    resume.hidden = false;
+    if (!anime || lent()) { grille.hidden = true; return; }
+    Object.assign(grille.style, { position: 'absolute', top: `${grille.offsetTop}px`, left: '0', right: '0', pointerEvents: 'none' });
+    grille.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.96) translateY(-10px)' }],
+      { duration: 220, easing: 'ease-in' }).finished.finally(() => {
       grille.hidden = true;
-      resume.hidden = false;
-      if (anime && !lent()) {
-        resume.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 1.2, 0.4, 1)' });
-        rebondir(resume.querySelector('.grille-cat__icone'), 1.15);
-      }
-    };
-    if (!anime || lent()) { montrer(); return; }
-    // La grille se tasse vers la hauteur de la ligne en s'effaçant, puis la ligne apparaît
-    grille.style.overflow = 'hidden';
-    grille.animate([{ height: `${grille.offsetHeight}px`, opacity: 1 }, { height: `${HAUTEUR_RESUME}px`, opacity: 0 }],
-      { duration: 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }).finished.then(() => { grille.style.overflow = ''; montrer(); }, montrer);
+      grille.removeAttribute('style');
+    });
+    resume.animate([{ opacity: 0, transform: 'scale(0.97)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, delay: 60, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
   };
+  // Redéplie la grille : la ligne s'efface, la grille reprend sa place, ses cases arrivent en cascade
   const deplier = () => {
     const grille = formulaire.querySelector('#pastilles');
+    const photo = photographier();
     resume.hidden = true;
     grille.hidden = false;
-    if (lent()) return;
-    grille.style.overflow = 'hidden';
-    grille.animate([{ height: `${HAUTEUR_RESUME}px` }, { height: `${grille.offsetHeight}px` }],
-      { duration: 300, easing: 'cubic-bezier(0.2, 1, 0.3, 1)' }).finished.finally(() => { grille.style.overflow = ''; });
-    cascade(grille.querySelectorAll('.grille-cat__case'), 14);
+    glisserDepuis(photo);
+    cascade(grille.querySelectorAll('.grille-cat__case'), 12);
   };
   resume.addEventListener('click', deplier);
   // Toucher la catégorie déjà choisie (après « Changer ») replie aussi la grille : aucun « change » n'est émis
   formulaire.addEventListener('click', (evenement) => {
     const label = evenement.target.closest('.grille-cat__case label');
-    if (label && document.getElementById(label.htmlFor)?.checked) replier();
+    if (!label || !document.getElementById(label.htmlFor)?.checked) return;
+    const photo = photographier();
+    replier();
+    glisserDepuis(photo);
   });
   replier(false); // catégorie déjà connue (modification, compte d'épargne) : la grille est repliée dès l'ouverture
 
@@ -354,6 +374,8 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   // Changement de type : on réaffiche les pastilles de la bonne famille et le libellé du bouton
   formulaire.addEventListener('change', (evenement) => {
     const { name, value } = evenement.target;
+    // Type ou catégorie : des blocs changent de hauteur ; on note leurs positions pour qu'ils glissent (FLIP)
+    const photo = name === 'type' || name === 'categorie' ? photographier() : null;
     if (name === 'type') {
       placerCurseurSegment(selecteurType);
       const grille = creerPastilles(categories, value, categorieParDefaut(value));
@@ -377,12 +399,13 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
       rebondir(evenement.target.parentElement.querySelector('.grille-cat__icone'), 1.22);
       const sousPastilles = creerSousPastilles(categories, value, '', typeDeCategorie(typeSaisi(formulaire)));
       formulaire.querySelector('#sous-pastilles').replaceWith(sousPastilles);
-      cascade(sousPastilles.querySelector('.puces').children, 40, -16);
+      cascade(sousPastilles.querySelector('.puces')?.children ?? [], 40, -16);
+      replier(); // la grille se replie dans le même mouvement (on voit encore le choix rebondir en s'effaçant)
     }
-    if (name === 'categorie') setTimeout(replier, 280); // on voit le choix rebondir, puis la grille se replie
     if (name === 'sousCategorie') rebondir(evenement.target.nextElementSibling, 1.1);
     majFrais(); // après le remplacement éventuel des pastilles
     if (name === 'type' || name === 'categorie') majCouleurValider();
+    if (photo) glisserDepuis(photo); // un seul mouvement pour tout ce qui s'est déplacé
   });
 
   // Dès qu'on corrige un champ, on retire le message d'erreur
