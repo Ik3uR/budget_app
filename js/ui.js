@@ -142,6 +142,7 @@ export function ouvrirFeuille(titre, contenu, { classe = null, valider = false }
   document.getElementById('feuille-titre').textContent = titre;
   document.getElementById('feuille-valider').hidden = !valider;
   document.getElementById('feuille-valider').classList.remove('valide');
+  document.getElementById('feuille-valider').style.removeProperty('--couleur-valider'); // la saisie la redonne
   feuille.className = classe ? `feuille ${classe}` : 'feuille';
   const corps = document.getElementById('feuille-corps');
   remplir(corps, contenu);

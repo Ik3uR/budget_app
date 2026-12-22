@@ -571,3 +571,33 @@ body.feuille-ouverte .barre { transform: translateY(160%); }
 body.feuille-ouverte :is(.barre-titre, .bord-haut, .bord-bas) { visibility: hidden; }
 .groupe [data-sous] { overflow: hidden; }
 .glissable:not(.glissable--actif) > .glissable__fond, .glissable > .glissable__fond { visibility: visible !important; }
+
+/* ----- 20. Retours du téléphone : flèches des mois, onglets au trait, centimes gris, œil, ✓ et courbe en couleur ----- */
+/* Flèches des mois : deux boutons de verre à gauche de la roue */
+.fleches-mois { position: fixed; z-index: 45; top: calc(env(safe-area-inset-top, 0px) + 12px); right: calc(max(16px, calc(50% - 224px)) + 48px); display: flex; gap: 8px; }
+.fleches-mois[hidden] { display: none; }
+.fleches-mois .profil { position: relative; top: auto; right: auto; }
+.fleches-mois .profil svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+/* Zone de toucher agrandie à 44 px autour des boutons ronds de 40 px */
+.profil::after { content: ""; position: absolute; inset: -2px; }
+body.feuille-ouverte .fleches-mois { opacity: 0; pointer-events: none; }
+.fleches-mois { transition: opacity 0.3s; }
+/* Icônes de la barre d'onglets : au trait, non remplies */
+.onglet svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.onglet[aria-current="page"] svg { stroke-width: 2.3; }
+/* Les centimes du solde en gris, plus discrets que les euros */
+.vitrine__montant small { color: var(--texte-2); }
+/* L'œil à côté de « Solde du compte » */
+.vitrine__surtitre { display: inline-flex; align-items: center; gap: 2px; }
+.vitrine__oeil {
+  width: 44px; height: 44px; margin: -12px -12px -12px 0; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: none; color: var(--texte-2);
+}
+.vitrine__oeil svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vitrine__oeil[aria-pressed="true"] { color: var(--rose); }
+/* Le ✓ de la saisie : de la couleur de la catégorie choisie (vert au moment de valider) */
+.bouton-rond--valider { background: var(--couleur-valider, var(--rose)); }
+.bouton-rond--valider.valide { background: var(--vert); }
+.grille-cat__case input:checked + label .grille-cat__icone { box-shadow: 0 0 0 2.5px var(--c); }
+/* Courbe de l'évolution du PEA : violette, comme la carte du PEA */
+.evolution { --serie-1: #ae6dee; }

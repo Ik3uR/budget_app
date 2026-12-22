@@ -237,6 +237,8 @@ Le reste de l'application (`app.js`, les écrans…) n'a pas à changer.
 - Le réglage « réduire les animations » du téléphone est respecté : fond immobile, pas d'animation d'arrivée ni de rebond. Le fond peut aussi être figé dans les Réglages.
 - Les gestes ont toujours un équivalent au toucher : une ligne de l'historique s'ouvre d'un simple toucher (avec « Supprimer » dans la fiche), et une feuille se ferme avec ✕ ou la touche Échap.
 - Glisser une ligne de l'historique vers la gauche : lâchée tôt, elle reste ouverte sur un bouton « Supprimer » ; tirée au-delà de la moitié, elle est supprimée. Chaque suppression ou ajout propose « Annuler » pendant 5 s dans le toast.
+- Changer de mois : les flèches en haut à droite, les puces des mois, ou un glissé de la carte du solde (un petit coup sec suffit). Un onglet touché pendant une transition n'est pas perdu : l'app y va juste après.
+- L'œil à côté de « Solde du compte » masque ou affiche tous les montants (le même réglage que « Masquer les montants »).
 - Les retours de la maquette animée : nombres qui défilent depuis leur dernière valeur, secousse quand la saisie est incomplète, ✓ qui devient vert, nouvelle ligne surlignée, confettis quand l'objectif d'épargne est atteint (tous coupés si « réduire les animations » est actif).
 - Les puces, les sélecteurs et la roue des Réglages indiquent leur état aux lecteurs d'écran (`aria-pressed`).
 

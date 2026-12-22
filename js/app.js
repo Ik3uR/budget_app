@@ -76,6 +76,8 @@ function rendreEnTete() {
   document.getElementById('barre-titre').textContent = titre;
   // La roue reste « enfoncée » sur l'écran Réglages : un second appui ramène à l'accueil
   document.getElementById('bouton-reglages').setAttribute('aria-pressed', String(etat.ecran === 'reglages'));
+  // Les flèches des mois n'ont de sens que sur les écrans qui dépendent du mois
+  document.getElementById('fleches-mois').hidden = !['accueil', 'historique', 'budgets'].includes(etat.ecran);
 }
 
 // Fonctions de rendu de chaque écran
@@ -840,7 +842,9 @@ const actions = {
   },
   // Mode discret : masque tous les montants (mémorisé sur cet appareil)
   // L'interrupteur glisse d'abord (avec son petit rebond), puis l'écran se redessine avec les montants masqués
-  basculerDiscret() {
+  // depuisInterrupteur : depuis les Réglages ; sinon (l'œil de l'accueil), le changement est immédiat
+  basculerDiscret(depuisInterrupteur = false) {
+    if (!depuisInterrupteur) { changerPreference('discret', !etat.preferences.discret); return; }
     document.querySelector('#ecran-reglages [role="switch"]')?.setAttribute('aria-checked', String(!etat.preferences.discret));
     setTimeout(() => changerPreference('discret', !etat.preferences.discret), mouvementReduit.matches ? 0 : 320);
   },
@@ -863,13 +867,14 @@ function changerPreference(nom, valeur) {
 // Change d'écran (onglets du bas)
 // Ordre des écrans de gauche à droite (pour savoir de quel côté le nouvel écran arrive)
 const ORDRE_ECRANS = ['accueil', 'historique', 'epargne', 'budgets', 'reglages'];
-let enRoute = false; // un changement d'écran est en cours (on ignore les touchers en rafale)
+let enRoute = false; // un changement d'écran est en cours
+let ecranDemande = null; // écran touché pendant la transition : on y va juste après (le toucher n'est pas perdu)
 
 // Change d'écran : l'ancien glisse et s'efface, puis le nouveau entre en cascade
 // pousse : depuis la roue, les Réglages arrivent par la droite en poussant l'écran actuel
 async function changerEcran(nomEcran, { pousse = false } = {}) {
   if (nomEcran === etat.ecran) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  if (enRoute) return;
+  if (enRoute) { ecranDemande = { nomEcran, pousse }; return; }
   enRoute = true;
   const sens = Math.sign(ORDRE_ECRANS.indexOf(nomEcran) - ORDRE_ECRANS.indexOf(etat.ecran)) || 1;
   await sortirEcran(document.getElementById(`ecran-${etat.ecran}`), document.getElementById('grand-titre'), sens, pousse);
@@ -878,6 +883,11 @@ async function changerEcran(nomEcran, { pousse = false } = {}) {
   window.scrollTo(0, 0);
   rendre();
   enRoute = false;
+  if (ecranDemande) {
+    const suivant = ecranDemande;
+    ecranDemande = null;
+    changerEcran(suivant.nomEcran, { pousse: suivant.pousse });
+  }
 }
 
 // Avance ou recule d'un mois (n = 1 ou -1), ou revient au mois actuel (n = 0)
@@ -896,6 +906,8 @@ function allerAuMois(mois) {
 
 // Branche tous les écouteurs d'événements permanents
 function brancherEvenements() {
+  document.getElementById('mois-precedent').addEventListener('click', () => changerMois(-1));
+  document.getElementById('mois-suivant').addEventListener('click', () => changerMois(1));
   document.querySelector('.onglets').addEventListener('click', (evenement) => {
     const onglet = evenement.target.closest('.onglet');
     if (onglet) changerEcran(onglet.dataset.cible);

@@ -214,7 +214,22 @@ function jourLong(date) {
 /* ===================== Accueil ===================== */
 
 // La vitrine du solde : les cartes bancaires sur un halo rose, le solde au centre, puis les trois totaux du mois
-function vitrine(totaux, mois, cumul) {
+// Icônes « œil » ouvert / barré (mode discret : tous les montants sont masqués)
+const OEIL = ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'];
+const OEIL_BARRE = ['M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2', 'M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6', 'M9.9 9.9a3 3 0 0 0 4.2 4.2', 'M3 3l18 18'];
+
+// Le bouton œil, à côté de « Solde du compte » : masque ou affiche tous les montants de l'app
+function boutonOeil(discret, actions) {
+  return creer('button', {
+    type: 'button',
+    class: 'vitrine__oeil',
+    'aria-pressed': String(discret),
+    'aria-label': discret ? 'Afficher les montants' : 'Masquer les montants',
+    onclick: () => actions.basculerDiscret(),
+  }, icone(...(discret ? OEIL_BARRE : OEIL)));
+}
+
+function vitrine(totaux, mois, cumul, discret, actions) {
   const resultat = totaux.solde;
   const total = (cle, libelle, montant) => creer('span', {},
     creer('span', { class: 'vitrine__libelle' }, libelle),
@@ -222,7 +237,7 @@ function vitrine(totaux, mois, cumul) {
   return creer('article', { class: 'vitrine', style: teinte('rose') },
     creer('div', { class: 'vitrine__image carte__image', 'aria-hidden': 'true' }, dessin(illustrationCartes('rose'))),
     creer('div', { class: 'vitrine__corps' },
-      creer('p', { class: 'vitrine__surtitre' }, 'Solde du compte'),
+      creer('p', { class: 'vitrine__surtitre' }, 'Solde du compte', boutonOeil(discret, actions)),
       // Le solde et les totaux « défilent » jusqu'à leur valeur (depuis 0 à l'ouverture, puis d'un mois à l'autre)
       creer('p', { class: `vitrine__montant montant${cumul < 0 ? ' vitrine__montant--negatif' : ''}` },
         compte('solde', cumul, 'gros', montantAvecCentimes(formaterMontant(cumul)), 0)),
@@ -343,7 +358,7 @@ function carteNouveauMois(donnees, mois, moisCourant, actions) {
 }
 
 // Écran d'accueil : puces des mois, vitrine du solde, « Ce mois-ci » (budget, épargne), à surveiller, tuiles
-export function rendreAccueil(conteneur, { donnees, mois, moisCourant, actions }) {
+export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, actions }) {
   if (donnees.transactions.length === 0) {
     // Toute première utilisation : seulement l'invitation (un solde à 0 n'apprendrait rien)
     remplir(conteneur, creer('div', { class: 'groupe groupe--vide' },
@@ -359,7 +374,7 @@ export function rendreAccueil(conteneur, { donnees, mois, moisCourant, actions }
   const parCategorie = new Map(calculerTotalParCategorie(duMois, 'depense').map((t) => [t.categorieId, t.total]));
   remplir(conteneur,
     pucesMois(donnees, mois, moisCourant, actions),
-    vitrine(totaux, mois, cumul),
+    vitrine(totaux, mois, cumul, discret, actions),
     creer('p', { class: 'astuce' }, 'Glisse la carte sur le côté pour changer de mois'),
     carteNouveauMois(donnees, mois, moisCourant, actions),
     section('Ce mois-ci'),
@@ -793,7 +808,7 @@ function sectionApparence(preferences, actions) {
         THEMES.map(([valeur, texte]) => creer('button', {
           type: 'button', role: 'radio', 'aria-checked': String(preferences.theme === valeur), onclick: () => actions.changerTheme(valeur),
         }, texte))),
-      rangInterrupteur('Masquer les montants', 'Mode discret : pratique dans le métro', preferences.discret, actions.basculerDiscret)),
+      rangInterrupteur('Masquer les montants', 'Mode discret : pratique dans le métro', preferences.discret, () => actions.basculerDiscret(true))),
   ];
 }
 

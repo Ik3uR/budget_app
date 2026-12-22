@@ -156,24 +156,31 @@ export function brancherInclinaison() {
 
 /* ===================== Glisser la carte du solde pour changer de mois ===================== */
 
-// La carte suit le doigt à l'horizontale (avec un peu de résistance). Au-delà de 70 px, on change de mois :
-// la nouvelle carte arrive du côté opposé avec un ressort. Sinon, la carte revient en place.
+// La carte suit le doigt à l'horizontale (avec un peu de résistance). On change de mois si le doigt a parcouru
+// plus de 60 px, ou s'il a été lancé vite (un petit coup sec de 25 px suffit) : la nouvelle carte arrive
+// du côté opposé avec un ressort. Sinon, la carte revient en place.
 // changer(sens) : sens = 1 (mois suivant, glissé vers la gauche) ou -1 (mois précédent)
 export function brancherGlisserMois(changer) {
   let geste = null;
   document.addEventListener('pointerdown', (evenement) => {
     const carte = evenement.target.closest('.vitrine');
     if (!carte || evenement.target.closest('button')) return;
-    geste = { carte, x0: evenement.clientX, y0: evenement.clientY, horizontal: null, dx: 0 };
+    geste = { carte, x0: evenement.clientX, y0: evenement.clientY, horizontal: null, dx: 0, vitesse: 0, t: evenement.timeStamp, xPrec: evenement.clientX };
   });
   document.addEventListener('pointermove', (evenement) => {
     if (!geste) return;
     const dx = evenement.clientX - geste.x0;
     const dy = evenement.clientY - geste.y0;
-    // On décide une seule fois si le geste est horizontal (changer de mois) ou vertical (défiler la page)
-    if (geste.horizontal === null && Math.hypot(dx, dy) > 10) geste.horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+    // On décide une seule fois si le geste est horizontal (changer de mois) ou vertical (défiler la page).
+    // Dès 6 px et sans exiger un geste parfaitement à plat : un glissé un peu en diagonale compte aussi.
+    if (geste.horizontal === null && Math.hypot(dx, dy) > 6) geste.horizontal = Math.abs(dx) >= Math.abs(dy);
     if (!geste.horizontal) return;
     relacher(); // la carte suit le doigt : elle ne reste pas « enfoncée »
+    // Vitesse du doigt (px par ms), lissée : elle permet de changer de mois d'un coup sec
+    const duree = Math.max(1, evenement.timeStamp - geste.t);
+    geste.vitesse = 0.7 * ((evenement.clientX - geste.xPrec) / duree) + 0.3 * geste.vitesse;
+    geste.t = evenement.timeStamp;
+    geste.xPrec = evenement.clientX;
     geste.dx = dx;
     geste.carte.style.transition = 'none';
     geste.carte.style.transform = `translateX(${dx * 0.6}px) rotate(${dx * 0.02}deg)`;
@@ -181,12 +188,13 @@ export function brancherGlisserMois(changer) {
   });
   const fin = () => {
     if (!geste) return;
-    const { carte, dx, horizontal } = geste;
+    const { carte, dx, horizontal, vitesse } = geste;
     geste = null;
     if (!horizontal) return;
     carte.style.transition = '';
     carte.style.opacity = '';
-    if (Math.abs(dx) > 70) {
+    const lance = Math.abs(dx) > 25 && Math.abs(vitesse) > 0.35 && Math.sign(vitesse) === Math.sign(dx);
+    if (Math.abs(dx) > 60 || lance) {
       const sens = dx < 0 ? 1 : -1;
       // L'écran est redessiné ; la nouvelle carte arrive du côté d'où vient le doigt (animerChangementMois)
       changer(sens);
@@ -196,8 +204,13 @@ export function brancherGlisserMois(changer) {
     // Ce geste ne doit pas compter comme un toucher (il ouvrirait ce qui est sous le doigt)
     // (sur iPhone, un glissé ne produit en général pas de clic : on retire le blocage peu après)
     if (Math.abs(dx) > 10) {
-      const bloquer = (e) => e.stopPropagation();
-      document.addEventListener('click', bloquer, { capture: true, once: true });
+      // (seul un clic sur la carte elle-même est bloqué : un toucher juste après sur une flèche ou un onglet passe)
+      const bloquer = (e) => {
+        if (!e.target.closest('.vitrine')) return;
+        e.stopPropagation();
+        document.removeEventListener('click', bloquer, { capture: true });
+      };
+      document.addEventListener('click', bloquer, { capture: true });
       setTimeout(() => document.removeEventListener('click', bloquer, { capture: true }), 350);
     }
   };

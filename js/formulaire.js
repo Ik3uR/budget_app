@@ -268,6 +268,15 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   );
   majSigne();
 
+  // Le ✓ de validation prend la couleur de la catégorie choisie (rose tant qu'aucune n'est choisie)
+  const majCouleurValider = () => {
+    const caseChoisie = formulaire.querySelector('input[name="categorie"]:checked')?.closest('.grille-cat__case');
+    const couleur = caseChoisie?.style.getPropertyValue('--c').trim();
+    const coche = document.getElementById('feuille-valider');
+    if (couleur) coche.style.setProperty('--couleur-valider', couleur);
+    else coche.style.removeProperty('--couleur-valider');
+  };
+
   // Frais de versement PEA : calcul affiché en direct (« Frais 1 % : 1,00 € · Total débité : 101,00 € »)
   const infoFrais = formulaire.querySelector('.info-frais');
   const majFrais = () => {
@@ -312,6 +321,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     }
     if (name === 'sousCategorie') rebondir(evenement.target.nextElementSibling, 1.1);
     majFrais(); // après le remplacement éventuel des pastilles
+    if (name === 'type' || name === 'categorie') majCouleurValider();
   });
 
   // Dès qu'on corrige un champ, on retire le message d'erreur
@@ -348,6 +358,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   // Le titre reste lu par les lecteurs d'écran ; à l'écran, les onglets Dépense / Revenu / Épargne en tiennent lieu
   ouvrirFeuille(titreFeuille(modification, initial.type), formulaire, { classe: 'feuille--transaction', valider: true });
   placerCurseurSegment(selecteurType, false);
+  majCouleurValider();
 }
 
 /**
