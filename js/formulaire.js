@@ -251,20 +251,9 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   saisie.setAttribute('inputmode', 'none');
   const selecteurType = creerSelecteurType(famille);
   selecteurType.classList.add('segment--feuille');
-  // Le curseur qui glisse sous le type choisi, teinté de la couleur du type (rose, vert, or),
-  // et une petite icône devant chaque mot : flèche qui sort (dépense), qui entre (revenu), pièces (épargne)
+  // Le curseur : une bulle de verre neutre qui glisse sous le type choisi (Dépense / Revenu / Épargne)
   selecteurType.classList.add('segment--types');
-  selecteurType.dataset.type = famille;
   selecteurType.prepend(creer('span', { class: 'segment__curseur', 'aria-hidden': 'true' }));
-  const ICONES_TYPES = {
-    depense: ['M7 17L17 7', 'M9 7h8v8'],
-    revenu: ['M17 7L7 17', 'M15 17H7V9'],
-    epargne: ['M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z', 'M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7', 'M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5'], // pile de pièces
-  };
-  for (const label of selecteurType.querySelectorAll('label')) {
-    const type = label.htmlFor.replace('type-', '');
-    if (ICONES_TYPES[type]) label.prepend(icone(...ICONES_TYPES[type]));
-  }
   // Le bouton du bas reste pour le clavier et les lecteurs d'écran ; à l'écran, on valide avec le ✓ rose de l'en-tête
   boutonValider.classList.add('visuellement-cache');
   const formulaire = creer('form', { class: 'formulaire formulaire--transaction', novalidate: true },
@@ -393,7 +382,6 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     // Type ou catégorie : des blocs changent de hauteur ; on note leurs positions pour qu'ils glissent (FLIP)
     const photo = name === 'type' || name === 'categorie' ? photographier() : null;
     if (name === 'type') {
-      selecteurType.dataset.type = value; // le curseur change de couleur en glissant
       placerCurseurSegment(selecteurType);
       const grille = creerPastilles(categories, value, categorieParDefaut(value));
       formulaire.querySelector('#pastilles').replaceWith(grille);

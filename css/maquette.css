@@ -641,24 +641,36 @@ body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-l
 .formulaire--transaction .champ-montant + .info-frais { margin-top: -10px; }
 .formulaire--transaction .feuille__etiquette { margin-top: 0; }
 
-/* Sélecteur Dépense / Revenu / Épargne : piste plus haute, une icône par type,
-   et un curseur de la couleur du type (rose, vert, or) qui glisse et change de teinte */
-.segment--types { --teinte: var(--rose); height: 46px; margin-top: 6px; padding: 4px; border-radius: 23px; }
-.segment--types[data-type="revenu"] { --teinte: var(--vert); }
-.segment--types[data-type="epargne"] { --teinte: #d9a43a; }
-.segment--types label { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 19px; font-size: 0.9375rem; }
-.segment--types label svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.segment--types input:checked + label,
-:root[data-theme="dark"] .segment--types input:checked + label { color: #fff; }
-.segment--types input:checked + label svg { transform: scale(1.12); }
+/* Sélecteur Dépense / Revenu / Épargne : couleurs neutres, en verre liquide.
+   La piste est un verre léger ; le type choisi est une bulle de verre plus épaisse (reflet clair sur le bord
+   haut, fin liseré, ombre douce) qui glisse d'une option à l'autre avec un petit rebond. */
+.segment--types { height: 48px; margin-top: 6px; padding: 4px; border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.12); }
+.segment--types label { border-radius: 20px; font-size: 0.9375rem; color: var(--texte-2); }
 .segment--types .segment__curseur,
 :root[data-theme="dark"] .segment--types .segment__curseur {
-  border-radius: 19px;
-  /* couleur de fond + reflet fixe par-dessus : seule la couleur change, donc elle peut glisser en douceur */
-  background-color: var(--teinte); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--teinte) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  transition: background-color 0.35s, box-shadow 0.35s;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 6px 18px rgba(0, 0, 0, 0.35);
 }
-.segment--types input:focus-visible + label { outline: 2px solid var(--teinte); outline-offset: 2px; }
-/* (une règle plus ancienne de style.css remettait un fond blanc sur le libellé choisi, par-dessus le curseur coloré) */
-:root .segment.segment--types:not(.segment--onglets) input:checked + label { background: none; box-shadow: none; border: 0; color: #fff; }
+/* (une règle plus ancienne de style.css remettait un fond blanc sur le libellé choisi, par-dessus la bulle) */
+:root .segment.segment--types:not(.segment--onglets) input:checked + label { background: none; box-shadow: none; border: 0; color: var(--texte); }
+/* Thème clair : le même verre, laiteux */
+:root:not([data-theme="dark"]) .segment--types { background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(0, 0, 0, 0.05); }
+:root:not([data-theme="dark"]) .segment--types .segment__curseur { background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.65)); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 6px 16px rgba(0, 0, 0, 0.12); }
+
+/* La fenêtre de saisie entière en verre dépoli : on devine l'accueil derrière, flouté.
+   (seulement la saisie ; le pavé, les catégories et le reste ne changent pas) */
+:root[data-theme="dark"] .feuille--transaction {
+  background: linear-gradient(180deg, rgba(40, 40, 46, 0.55), rgba(22, 22, 26, 0.72));
+  -webkit-backdrop-filter: blur(34px) saturate(170%); backdrop-filter: blur(34px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+:root:not([data-theme="dark"]) .feuille--transaction {
+  background: linear-gradient(180deg, rgba(248, 248, 252, 0.62), rgba(242, 242, 247, 0.82));
+  -webkit-backdrop-filter: blur(34px) saturate(170%); backdrop-filter: blur(34px) saturate(170%);
+  box-shadow: inset 0 1px 0 #fff;
+}
