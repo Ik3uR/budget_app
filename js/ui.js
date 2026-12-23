@@ -216,8 +216,9 @@ function peutDefiler(cible, dx, dy) {
       if (dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
     }
   }
-  // Un geste horizontal sur rien de défilable ne fait pas bouger la page : on le laisse (gestes maison)
-  return horizontal;
+  // Rien ne peut défiler dans ce sens : on bloque, à la verticale comme à l'horizontale
+  // (sinon, sur iPhone, la feuille et la page derrière se décalent sur le côté)
+  return false;
 }
 
 // Le ✓ de l'en-tête envoie le formulaire de la feuille (comme son bouton principal)
@@ -238,22 +239,38 @@ feuille.addEventListener('close', () => {
   document.body.classList.remove('feuille-ouverte'); // (fermée avec la touche Échap, par exemple)
 });
 
-// Fermeture en faisant glisser la feuille vers le bas (depuis la poignée, l'en-tête ou la grande icône).
+// Fermeture en faisant glisser la feuille vers le bas (depuis la poignée, l'en-tête ou la grande icône,
+// ou depuis le contenu quand il est déjà tout en haut : on tire alors la feuille au lieu de la faire défiler).
 // Elle suit le doigt ; vers le haut, elle résiste (elle ne monte que d'un cinquième du geste).
 // Lâchée assez bas (130 px) ou lancée vite vers le bas : elle se ferme. Sinon elle revient sur un ressort.
 // Pointer Events : un seul code pour le doigt, la souris et le stylet.
 function brancherGlissementFeuille() {
   let geste = null;
+  let ignorerClicJusqua = 0; // après un glissé, le « clic » qui suit le lâcher ne doit rien déclencher
+  const corps = document.getElementById('feuille-corps');
   feuille.addEventListener('pointerdown', (evenement) => {
-    if (!evenement.target.closest('.feuille__poignee, .feuille__entete, .apercu')) return;
-    if (evenement.target.closest('button, input')) return; // les boutons ✕ et ✓ gardent leur clic normal
-    geste = { y0: evenement.clientY, t0: performance.now(), dy: 0, actif: false, id: evenement.pointerId };
+    if (evenement.pointerType === 'mouse' && evenement.button !== 0) return;
+    const parLeHaut = evenement.target.closest('.feuille__poignee, .feuille__entete, .apercu');
+    const parLeContenu = !parLeHaut && corps.contains(evenement.target);
+    if (!parLeHaut && !parLeContenu) return;
+    if (parLeHaut && evenement.target.closest('button, input')) return; // les boutons ✕ et ✓ gardent leur clic normal
+    if (evenement.target.closest('input:not([readonly]), textarea, select')) return; // on écrit dans un champ
+    geste = { x0: evenement.clientX, y0: evenement.clientY, t0: performance.now(), dy: 0, actif: false, id: evenement.pointerId, parLeContenu };
   });
   feuille.addEventListener('pointermove', (evenement) => {
     if (!geste || evenement.pointerId !== geste.id) return;
     geste.dy = evenement.clientY - geste.y0;
-    if (!geste.actif && Math.abs(geste.dy) < 6) return;
-    if (!geste.actif) { geste.actif = true; feuille.setPointerCapture(evenement.pointerId); }
+    const dx = evenement.clientX - geste.x0;
+    if (!geste.actif && Math.abs(geste.dy) < 6 && Math.abs(dx) < 6) return;
+    if (!geste.actif) {
+      // Depuis le contenu : seulement un geste vers le bas, plutôt vertical, avec le contenu déjà tout en haut.
+      // Sinon c'est un défilement normal (ou un geste sur une rangée de puces) : on n'y touche pas.
+      if (geste.parLeContenu && !(geste.dy > 0 && geste.dy > Math.abs(dx) && corps.scrollTop <= 0)) { geste = null; return; }
+      if (Math.abs(geste.dy) < 6) return;
+      geste.actif = true;
+      feuille.setPointerCapture(evenement.pointerId);
+      relacherAppui(); // la touche ou la case sous le doigt ne reste pas enfoncée
+    }
     const y = geste.dy > 0 ? geste.dy : geste.dy * 0.2;
     feuille.style.transform = `translateY(${y}px)`;
     feuille.style.setProperty('--voile', String(Math.max(0.2, 1 - y / 500))); // le fond s'éclaircit en tirant
@@ -263,6 +280,7 @@ function brancherGlissementFeuille() {
     const { dy, actif, t0 } = geste;
     geste = null;
     if (!actif) return;
+    ignorerClicJusqua = performance.now() + 400;
     const vitesse = dy / Math.max(1, performance.now() - t0); // en px par milliseconde
     feuille.style.removeProperty('--voile');
     if (dy > 130 || vitesse > 0.8) fermerFeuille(Math.max(0, dy));
@@ -270,6 +288,10 @@ function brancherGlissementFeuille() {
   };
   feuille.addEventListener('pointerup', fin);
   feuille.addEventListener('pointercancel', fin);
+  // Le clic qui suit un glissé (sur une touche du pavé, une catégorie, le fond…) est avalé
+  feuille.addEventListener('click', (evenement) => {
+    if (performance.now() < ignorerClicJusqua) { evenement.stopPropagation(); evenement.preventDefault(); }
+  }, true);
 }
 brancherGlissementFeuille();
 

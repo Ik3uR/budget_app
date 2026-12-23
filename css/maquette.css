@@ -680,3 +680,6 @@ body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-l
    au lieu de se transmettre à la page, et la page elle-même ne peut plus défiler) */
 .feuille__corps { overscroll-behavior: contain; }
 html:has(body.feuille-ouverte) { overflow: hidden; }
+/* La feuille ne se décale jamais sur le côté, et la page derrière ne rebondit plus */
+.feuille, .feuille__corps { overflow-x: hidden; }
+html:has(body.feuille-ouverte) { overscroll-behavior: none; }
