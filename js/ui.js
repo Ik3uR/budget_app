@@ -1,7 +1,7 @@
 // Composants d'interface génériques : création d'éléments, feuille modale, confirmation, toast.
 // Ce fichier ne connaît pas les données métier : il fournit des briques aux autres modules.
 
-import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort, relacherAppui, placerFondFeuille, ressortFondFeuille, libererFondFeuille } from './animations.js';
+import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort, relacherAppui, placerFondFeuille, ressortFondFeuille, libererFondFeuille, placerVoile, animerVoile, oublierVoile } from './animations.js';
 
 const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 import { iconeDeCategorie, iconePourEmoji, couleurIcone } from './icones.js';
@@ -154,6 +154,7 @@ export function ouvrirFeuille(titre, contenu, { classe = null, valider = false }
     enFermeture = false;
     feuille.getAnimations().forEach((animation) => animation.cancel());
     libererFondFeuille(); // l'app, qui reprenait sa taille, recule de nouveau (transition CSS)
+    oublierVoile(feuille);
     document.body.classList.add('feuille-ouverte');
   }
   if (!feuille.open) {
@@ -246,6 +247,7 @@ feuille.addEventListener('close', () => {
   feuille.classList.remove('feuille--relache');
   document.body.classList.remove('feuille-ouverte'); // (fermée avec la touche Échap, par exemple)
   libererFondFeuille(); // et l'app reprend sa taille, même si on l'avait déplacée en tirant la feuille
+  oublierVoile(feuille); // le voile retrouve son opacité normale pour la prochaine ouverture
 });
 
 // Fermeture en faisant glisser la feuille vers le bas (depuis la poignée, l'en-tête ou la grande icône,
@@ -300,6 +302,7 @@ function brancherGlissementFeuille() {
         geste.image = 0;
         feuille.style.transform = `translateY(${geste.y}px)`;
         placerFondFeuille(geste.y, feuille.offsetHeight); // l'app derrière reprend sa taille au fil du doigt
+        placerVoile(feuille, geste.y, feuille.offsetHeight); // et le voile sombre s'éclaircit
       });
     }
   });
@@ -324,6 +327,7 @@ function brancherGlissementFeuille() {
       const ressort = { raideur: 340, amorti: 26 };
       animerRessort(feuille, y, 0, (v) => ({ transform: `translateY(${v}px)` }), ressort);
       ressortFondFeuille(y, feuille.offsetHeight, ressort); // l'app recule avec elle, sur le même ressort
+      animerVoile(feuille, 1, { duration: 300, easing: 'ease-out' }); // et le voile redevient sombre
     }
   };
   feuille.addEventListener('pointerup', fin);
@@ -360,7 +364,12 @@ function majVerrou() {
     verrou = null;
     for (const propriete of ['position', 'top', 'left', 'right']) corpsPage.style.removeProperty(propriete);
     delete corpsPage.dataset.verrou;
-    window.scrollTo({ left: x, top: y, behavior: 'instant' }); // instantané : pas de défilement animé
+    // On force la mise en page puis on replace le défilement directement (scrollTop) : sur iPhone, scrollTo
+    // pouvait n'être appliqué qu'à l'image suivante, et la page sautait d'un cran pendant une image
+    void document.documentElement.offsetHeight;
+    const defilement = document.scrollingElement || document.documentElement;
+    defilement.scrollTop = y;
+    defilement.scrollLeft = x;
   }
 }
 const observateurVerrou = new MutationObserver(majVerrou);

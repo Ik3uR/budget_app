@@ -412,6 +412,35 @@ export function ressortFondFeuille(depuisY, hauteur, options) {
   animerRessort(app, depuisY, 0, (y) => styleFondFeuille(y, hauteur), options);
 }
 
+// Le voile sombre derrière la feuille (son ::backdrop) s'éclaircit au fil du glissé et pendant la descente,
+// au lieu de disparaître d'un coup à la fermeture. On l'anime avec WAAPI (option pseudoElement) : seule
+// l'opacité change, c'est léger. Sur un navigateur qui ne sait pas animer un ::backdrop, on ne fait rien.
+const voileAnimable = typeof KeyframeEffect !== 'undefined' && 'pseudoElement' in KeyframeEffect.prototype;
+let voile = null; // animation en pause dont on règle l'avancement pendant le glissé (0 : sombre, 1 : clair)
+export function placerVoile(feuille, y, hauteur) {
+  if (!voileAnimable) return;
+  if (!voile) {
+    voile = feuille.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1000, fill: 'both', pseudoElement: '::backdrop' });
+    voile.pause();
+  }
+  voile.currentTime = 1000 * Math.min(1, Math.max(0, y / Math.max(1, hauteur)));
+}
+// Anime le voile depuis où il en est jusqu'à « vers » (1 : sombre, 0 : clair)
+export function animerVoile(feuille, vers, options) {
+  if (!voileAnimable) return null;
+  const de = voile ? 1 - voile.currentTime / 1000 : 1;
+  voile?.cancel();
+  voile = null;
+  const animation = feuille.animate([{ opacity: de }, { opacity: vers }], { ...options, fill: 'forwards', pseudoElement: '::backdrop' });
+  if (vers === 1) animation.finished.then(() => animation.cancel(), () => {});
+  return animation;
+}
+export function oublierVoile(feuille) {
+  voile?.cancel();
+  voile = null;
+  if (voileAnimable) feuille.getAnimations({ subtree: true }).forEach((animation) => { if (animation.effect?.pseudoElement === '::backdrop') animation.cancel(); });
+}
+
 // L'app retrouve sa taille normale : on retire nos styles en ligne (la classe et le CSS reprennent la main)
 export function libererFondFeuille() {
   const app = document.querySelector('.app');
@@ -419,6 +448,7 @@ export function libererFondFeuille() {
   libererFond(app);
 }
 function libererFond(app) {
+  document.body.classList.remove('feuille-se-ferme');
   for (const propriete of ['transition', 'transform', 'borderRadius']) app.style[propriete] = '';
 }
 
@@ -429,11 +459,13 @@ export function animerFermetureFeuille(feuille, fermer, depuisY = 0) {
   const app = document.querySelector('.app');
   const depart = { transform: getComputedStyle(app).transform, borderRadius: getComputedStyle(app).borderRadius };
   app.style.transition = 'none'; // la classe retirée ne déclenche pas la transition CSS : c'est nous qui animons
+  document.body.classList.add('feuille-se-ferme'); // (les éléments fixés du haut attendent la fin : voir le CSS)
   document.body.classList.remove('feuille-ouverte');
   if (mouvementReduit.matches) { libererFond(app); fermer(); return; }
   const duree = { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.8, 0.6)' };
   app.animate([depart, { transform: 'none', borderRadius: '0px' }], duree)
     .finished.then(() => libererFond(app), () => libererFond(app));
+  animerVoile(feuille, 0, duree); // le voile s'éclaircit pendant la descente
   feuille.animate([{ transform: `translateY(${depuisY}px)` }, { transform: `translateY(${window.innerHeight}px)` }],
     { ...duree, fill: 'forwards' })
     .finished.then((animation) => { fermer(); animation.cancel(); }, fermer);

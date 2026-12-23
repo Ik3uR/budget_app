@@ -49,8 +49,6 @@
     </header>
     <!-- Quand le grand titre a défilé, il réapparaît en petit, centré, sur un fondu flou -->
     <div class="bord-haut" aria-hidden="true"></div>
-    <!-- En bas, un léger flou sous la barre d'onglets : le contenu s'efface doucement derrière le verre -->
-    <div class="bord-bas" aria-hidden="true"></div>
     <p class="barre-titre" id="barre-titre" aria-hidden="true"></p>
 
     <!-- ===== Les 4 écrans : un seul est visible à la fois ===== -->
@@ -62,6 +60,13 @@
       <section class="ecran" id="ecran-reglages" data-ecran="reglages" aria-label="Réglages" hidden></section>
     </main>
 
+  </div>
+
+  <!-- La barre du bas et son flou sont HORS de .app : quand une feuille s'ouvre, .app recule (transform),
+       et un élément position: fixed placé dans un parent transformé se fixe à ce parent au lieu de l'écran
+       (il partirait tout en bas de la page). Dehors, la barre descend et remonte visiblement avec la feuille. -->
+    <!-- En bas, un léger flou sous la barre d'onglets : le contenu s'efface doucement derrière le verre -->
+    <div class="bord-bas" aria-hidden="true"></div>
     <!-- ===== Barre du bas : une capsule de verre avec les 4 onglets, et le « + » à part, à droite ===== -->
     <div class="barre">
       <nav class="onglets verre" aria-label="Navigation principale">
@@ -88,7 +93,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
     </div>
-  </div>
 
   <!-- ===== Feuille modale (bottom sheet) : son contenu est injecté par JS ===== -->
   <!-- <dialog> natif + showModal() : gère le focus, la touche Échap et le fond assombri pour nous -->

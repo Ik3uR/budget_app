@@ -690,3 +690,10 @@ html:has(body.feuille-ouverte) { overscroll-behavior: none; }
 .feuille__poignee::before { display: none; }
 /* La feuille reste sur son propre calque pendant qu'elle bouge : la déplacer ne redessine rien d'autre */
 .feuille[open] { will-change: transform; }
+
+/* ----- 25. Fermeture d'une feuille : rien ne surgit d'un coup ----- */
+/* Pendant la descente, .app reprend sa taille (transform) : les éléments fixés en haut qui sont dans .app
+   (petits boutons, petit titre, flou du haut) seraient fixés à .app et non à l'écran, donc mal placés.
+   Ils restent masqués jusqu'à la fin de la descente, puis reviennent en fondu, déjà à leur place. */
+body.feuille-se-ferme :is(.barre-titre, .bord-haut) { visibility: hidden; }
+body.feuille-se-ferme :is(.profil, .fleches-mois) { opacity: 0; pointer-events: none; }
