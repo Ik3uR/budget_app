@@ -434,49 +434,21 @@ function groupeJour(groupe, categorie, actions) {
 }
 
 // Puces de filtre : « Toutes » puis les catégories utilisées
-// loupe : le petit bouton rond de recherche, placé en tête de la rangée (voir rendreHistorique)
-function pucesFiltre(categories, filtre, actions, loupe) {
+function pucesFiltre(categories, filtre, actions) {
   const puce = (id, contenu) => creer('button', {
     type: 'button', class: 'puce', 'aria-pressed': String(filtre === id), onclick: () => actions.changerFiltre(id),
   }, contenu);
-  return rangeePuces('puces--filtre', 'Filtrer par catégorie', [
-    loupe,
-    categories.length > 0 && puce(null, 'Toutes'),
-    ...categories.map((c) => puce(c.id, [iconeDeCategorie(c, 22), ` ${c.nom}`])),
-  ]);
+  return rangeePuces('puces--filtre', 'Filtrer par catégorie',
+    [puce(null, 'Toutes'), ...categories.map((c) => puce(c.id, [iconeDeCategorie(c, 22), ` ${c.nom}`]))]);
 }
 
-// Le bilan du mois en haut de l'historique : dépensé, reçu, nombre de transactions
-function bilan(duMois) {
-  const totaux = calculerTotaux(duMois);
-  const case_ = (libelle, contenu, classe = '') => creer('span', {},
-    creer('span', { class: 'bilan__libelle' }, libelle),
-    creer('span', { class: `bilan__valeur montant ${classe}` }, contenu));
-  return creer('div', { class: 'bilan' },
-    case_('Dépensé', compte('h-dep', totaux.depenses, 'euro', formaterMontant(totaux.depenses))),
-    case_('Reçu', compte('h-recu', totaux.revenus, 'euro', formaterMontant(totaux.revenus)), 'bilan__valeur--plus'),
-    case_('Transactions', compte('h-nb', duMois.length, 'entier', String(duMois.length))));
-}
-
-// Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), bilan, filtres, jours.
-// La recherche est discrète : une petite loupe ronde en tête de la rangée des filtres. La toucher fait
-// apparaître le champ (et place le curseur dedans) ; un champ vidé qu'on quitte disparaît de nouveau.
+// Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), filtres, jours.
+// (Le bilan dépensé / reçu / nombre de transactions a été retiré : l'Accueil le montre déjà, et la
+// recherche prend sa place en haut, en un champ simple marqué « Recherche ».)
 export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre, recherche, actions }) {
   // Les résultats sont dans leur propre zone : en tapant, on ne redessine qu'elle (le champ garde le focus)
   const resultats = creer('div', { class: 'historique__resultats' });
-  const loupe = () => creer('button', {
-    type: 'button', class: 'puce puce--loupe', 'aria-label': 'Rechercher dans les notes',
-    'aria-expanded': String(!zone.hidden), 'aria-controls': 'champ-recherche',
-    // Appuyer sur la loupe ne doit pas faire quitter le champ (il se refermerait avant le clic)
-    onpointerdown: (evenement) => evenement.preventDefault(),
-    onclick: () => {
-      if (zone.hidden) { zone.hidden = false; champ.focus(); } else if (!champ.value.trim()) zone.hidden = true;
-      else champ.focus();
-      majLoupe();
-    },
-  }, trait('loupe'));
-  const majLoupe = () => resultats.querySelector('.puce--loupe')?.setAttribute('aria-expanded', String(!zone.hidden));
-  const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions, loupe()));
+  const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions));
   const champ = creer('input', {
     type: 'search',
     id: 'champ-recherche',
@@ -491,12 +463,9 @@ export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre
       cascade(resultats.querySelectorAll(':scope > section'), 30); // les résultats arrivent en cascade
     },
   });
-  champ.addEventListener('blur', () => { if (!champ.value.trim()) { zone.hidden = true; majLoupe(); } });
-  const zone = creer('label', { class: 'recherche recherche--verre verre' }, trait('loupe'), champ);
-  zone.hidden = recherche.trim() === ''; // ouverte d'office si une recherche est en cours
   remplir(conteneur,
     repereMois(donnees, mois, moisCourant, true),
-    zone,
+    creer('label', { class: 'recherche recherche--verre verre' }, trait('loupe'), champ),
     resultats);
   afficher(recherche);
 }
@@ -507,7 +476,7 @@ function nomsSousCategories(categories) {
 }
 
 // Contenu sous le champ : sans recherche, le mois affiché (bilan, filtres, jours) ; avec une recherche, tous les mois
-function contenuHistorique(donnees, mois, filtre, texte, actions, loupe) {
+function contenuHistorique(donnees, mois, filtre, texte, actions) {
   const categorie = indexerCategories(donnees.categories);
   const enRecherche = texte.trim() !== '';
   const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
@@ -523,10 +492,8 @@ function contenuHistorique(donnees, mois, filtre, texte, actions, loupe) {
       : 'Aucune transaction ce mois-ci. Appuie sur + pour en ajouter une.');
   }
   return [
-    enRecherche
-      ? creer('p', { class: 'astuce', role: 'status' }, `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`)
-      : bilan(duMois),
-    pucesFiltre(utilisees, filtreActif, actions, loupe), // (avec la loupe, même sans catégorie à filtrer)
+    utilisees.length > 0 && pucesFiltre(utilisees, filtreActif, actions),
+    enRecherche && creer('p', { class: 'astuce', role: 'status' }, `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`),
     vide,
     grouperParJour(visibles).map((g) => groupeJour(g, categorie, actions)),
     visibles.length > 0 && creer('p', { class: 'note-bas' }, 'Glisse une ligne vers la gauche pour la supprimer.'),
