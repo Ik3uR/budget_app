@@ -384,17 +384,58 @@ export function suivreTitre() {
 // À l'ouverture, la page derrière rapetisse et s'arrondit (comme une carte posée sous la feuille),
 // la barre d'onglets descend hors de l'écran. La feuille, elle, monte avec un ressort.
 export function animerOuvertureFeuille(feuille) {
+  libererFondFeuille(); // (une fermeture interrompue a pu laisser l'app à mi-chemin)
   document.body.classList.add('feuille-ouverte');
   document.querySelector('.app').style.transformOrigin = `50% ${window.scrollY + window.innerHeight / 2}px`;
   animerRessort(feuille, window.innerHeight, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 280, amorti: 27 });
 }
 
-// Fermeture : la feuille redescend (depuis là où le doigt l'a laissée), puis fermer() la ferme vraiment
+// L'app derrière suit la feuille : feuille en place (y = 0) → app reculée (scale 0.92, coins arrondis),
+// feuille descendue de toute sa hauteur → app à sa taille normale. Entre les deux, on interpole.
+// On renvoie le style plutôt que de l'appliquer : il sert aussi d'images clés aux animations.
+export function styleFondFeuille(y, hauteur) {
+  const p = Math.min(1, Math.max(0, y / Math.max(1, hauteur))); // 0 : feuille en place, 1 : tout en bas
+  return { transform: `scale(${0.92 + 0.08 * p}) translateY(${8 * (1 - p)}px)`, borderRadius: `${28 * (1 - p)}px` };
+}
+
+// Pendant qu'on tire la feuille : l'app reprend sa taille au fil du doigt (sans transition CSS, sinon elle traîne)
+export function placerFondFeuille(y, hauteur) {
+  const app = document.querySelector('.app');
+  app.style.transition = 'none';
+  Object.assign(app.style, styleFondFeuille(y, hauteur));
+}
+
+// Lâchée sans fermer : l'app retourne en arrière sur le même ressort que la feuille (elles restent collées)
+export function ressortFondFeuille(depuisY, hauteur, options) {
+  const app = document.querySelector('.app');
+  app.style.transition = 'none';
+  animerRessort(app, depuisY, 0, (y) => styleFondFeuille(y, hauteur), options);
+}
+
+// L'app retrouve sa taille normale : on retire nos styles en ligne (la classe et le CSS reprennent la main)
+export function libererFondFeuille() {
+  const app = document.querySelector('.app');
+  app.getAnimations().forEach((animation) => animation.cancel());
+  libererFond(app);
+}
+function libererFond(app) {
+  for (const propriete of ['transition', 'transform', 'borderRadius']) app.style[propriete] = '';
+}
+
+// Fermeture : la feuille redescend (depuis là où le doigt l'a laissée), puis fermer() la ferme vraiment.
+// L'app reprend sa taille PENDANT la descente, avec la même durée et la même courbe : les deux mouvements
+// n'en font qu'un (avant, l'app attendait sa propre transition CSS et revenait d'un coup).
 export function animerFermetureFeuille(feuille, fermer, depuisY = 0) {
+  const app = document.querySelector('.app');
+  const depart = { transform: getComputedStyle(app).transform, borderRadius: getComputedStyle(app).borderRadius };
+  app.style.transition = 'none'; // la classe retirée ne déclenche pas la transition CSS : c'est nous qui animons
   document.body.classList.remove('feuille-ouverte');
-  if (mouvementReduit.matches) { fermer(); return; }
+  if (mouvementReduit.matches) { libererFond(app); fermer(); return; }
+  const duree = { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.8, 0.6)' };
+  app.animate([depart, { transform: 'none', borderRadius: '0px' }], duree)
+    .finished.then(() => libererFond(app), () => libererFond(app));
   feuille.animate([{ transform: `translateY(${depuisY}px)` }, { transform: `translateY(${window.innerHeight}px)` }],
-    { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.8, 0.6)', fill: 'forwards' })
+    { ...duree, fill: 'forwards' })
     .finished.then((animation) => { fermer(); animation.cancel(); }, fermer);
 }
 

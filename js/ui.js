@@ -1,7 +1,7 @@
 // Composants d'interface génériques : création d'éléments, feuille modale, confirmation, toast.
 // Ce fichier ne connaît pas les données métier : il fournit des briques aux autres modules.
 
-import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort, relacherAppui } from './animations.js';
+import { animerOuvertureFeuille, animerFermetureFeuille, animerRessort, relacherAppui, placerFondFeuille, ressortFondFeuille, libererFondFeuille } from './animations.js';
 
 const mouvementReduit = window.matchMedia('(prefers-reduced-motion: reduce)');
 import { iconeDeCategorie, iconePourEmoji, couleurIcone } from './icones.js';
@@ -153,6 +153,7 @@ export function ouvrirFeuille(titre, contenu, { classe = null, valider = false }
     jetonFermeture++;
     enFermeture = false;
     feuille.getAnimations().forEach((animation) => animation.cancel());
+    libererFondFeuille(); // l'app, qui reprenait sa taille, recule de nouveau (transition CSS)
     document.body.classList.add('feuille-ouverte');
   }
   if (!feuille.open) {
@@ -244,6 +245,7 @@ feuille.addEventListener('close', () => {
   feuille.style.transform = '';
   feuille.classList.remove('feuille--relache');
   document.body.classList.remove('feuille-ouverte'); // (fermée avec la touche Échap, par exemple)
+  libererFondFeuille(); // et l'app reprend sa taille, même si on l'avait déplacée en tirant la feuille
 });
 
 // Fermeture en faisant glisser la feuille vers le bas (depuis la poignée, l'en-tête ou la grande icône,
@@ -297,6 +299,7 @@ function brancherGlissementFeuille() {
         if (!geste) return;
         geste.image = 0;
         feuille.style.transform = `translateY(${geste.y}px)`;
+        placerFondFeuille(geste.y, feuille.offsetHeight); // l'app derrière reprend sa taille au fil du doigt
       });
     }
   });
@@ -309,6 +312,7 @@ function brancherGlissementFeuille() {
     if (!actif) return;
     ignorerClicJusqua = performance.now() + 400;
     feuille.style.transform = `translateY(${y}px)`; // la dernière position, même si son image n'a pas été dessinée
+    placerFondFeuille(y, feuille.offsetHeight);
     // Le lâcher compte aussi : un doigt resté immobile avant de se lever n'a plus d'élan
     echantillons.push({ y: evenement.clientY, t: evenement.timeStamp });
     while (echantillons.length > 2 && evenement.timeStamp - echantillons[0].t > 100) echantillons.shift();
@@ -316,7 +320,11 @@ function brancherGlissementFeuille() {
     const dernier = echantillons[echantillons.length - 1];
     const vitesse = premier && dernier && dernier.t > premier.t ? (dernier.y - premier.y) / (dernier.t - premier.t) : 0; // px par ms
     if ((dy > 130 && vitesse > -0.2) || vitesse > 0.5) fermerFeuille(Math.max(0, y));
-    else animerRessort(feuille, y, 0, (v) => ({ transform: `translateY(${v}px)` }), { raideur: 340, amorti: 26 });
+    else {
+      const ressort = { raideur: 340, amorti: 26 };
+      animerRessort(feuille, y, 0, (v) => ({ transform: `translateY(${v}px)` }), ressort);
+      ressortFondFeuille(y, feuille.offsetHeight, ressort); // l'app recule avec elle, sur le même ressort
+    }
   };
   feuille.addEventListener('pointerup', fin);
   feuille.addEventListener('pointercancel', fin);
