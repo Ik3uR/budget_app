@@ -683,3 +683,10 @@ html:has(body.feuille-ouverte) { overflow: hidden; }
 /* La feuille ne se décale jamais sur le côté, et la page derrière ne rebondit plus */
 .feuille, .feuille__corps { overflow-x: hidden; }
 html:has(body.feuille-ouverte) { overscroll-behavior: none; }
+
+/* ----- 24. Feuille : une seule poignée, glissé fluide ----- */
+/* style.css dessinait déjà une petite barre (::before) en plus de celle de la maquette : deux barres l'une
+   sous l'autre, bien visibles à travers le verre. On garde celle de la maquette. */
+.feuille__poignee::before { display: none; }
+/* La feuille reste sur son propre calque pendant qu'elle bouge : la déplacer ne redessine rien d'autre */
+.feuille[open] { will-change: transform; }

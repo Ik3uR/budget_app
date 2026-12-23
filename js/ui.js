@@ -188,6 +188,7 @@ export function fermerFeuille(depuisY = 0) {
 // On regarde donc chaque mouvement du doigt : si un élément de la feuille peut encore défiler dans ce
 // sens-là (son contenu, une rangée de puces à l'horizontale…), on le laisse faire ; sinon on bloque le geste.
 let dernierToucher = null;
+let feuilleTiree = false; // vrai pendant qu'on tire la feuille vers le bas (voir brancherGlissementFeuille)
 document.addEventListener('touchstart', (evenement) => {
   const t = evenement.touches[0];
   dernierToucher = { x: t.clientX, y: t.clientY };
@@ -197,6 +198,9 @@ document.addEventListener('touchmove', (evenement) => {
   if (!ouverte || !dernierToucher) return;
   // Deux doigts ou plus (glisser, pincer) : rien à faire défiler dans la feuille, on bloque tout
   if (evenement.touches.length > 1) { if (evenement.cancelable) evenement.preventDefault(); return; }
+  // Pendant qu'on tire la feuille, rien ne défile : sinon Safari reprend le geste (le contenu défile)
+  // dès que le doigt remonte un peu, et la feuille est lâchée d'un coup
+  if (feuilleTiree) { if (evenement.cancelable) evenement.preventDefault(); return; }
   const t = evenement.touches[0];
   const dx = t.clientX - dernierToucher.x; // > 0 : le doigt va vers la droite
   const dy = t.clientY - dernierToucher.y; // > 0 : le doigt descend (le contenu remonte vers son début)
@@ -258,7 +262,7 @@ function brancherGlissementFeuille() {
     if (!parLeHaut && !parLeContenu) return;
     if (parLeHaut && evenement.target.closest('button, input')) return; // les boutons ✕ et ✓ gardent leur clic normal
     if (evenement.target.closest('input:not([readonly]), textarea, select')) return; // on écrit dans un champ
-    geste = { x0: evenement.clientX, y0: evenement.clientY, t0: performance.now(), dy: 0, actif: false, id: evenement.pointerId, parLeContenu };
+    geste = { x0: evenement.clientX, y0: evenement.clientY, dy: 0, y: 0, actif: false, id: evenement.pointerId, parLeContenu, echantillons: [{ y: evenement.clientY, t: evenement.timeStamp }], image: 0 };
   });
   feuille.addEventListener('pointermove', (evenement) => {
     if (!geste || evenement.pointerId !== geste.id) return;
@@ -271,23 +275,48 @@ function brancherGlissementFeuille() {
       if (geste.parLeContenu && !(geste.dy > 0 && geste.dy > Math.abs(dx) && corps.scrollTop <= 0)) { geste = null; return; }
       if (Math.abs(geste.dy) < 6) return;
       geste.actif = true;
+      feuilleTiree = true;
       feuille.setPointerCapture(evenement.pointerId);
       relacherAppui(); // la touche ou la case sous le doigt ne reste pas enfoncée
+      // Un ressort encore en cours (la montée de la feuille, ou son retour en place) imposerait sa position
+      // et la feuille ne suivrait plus le doigt : on l'arrête et on repart de là où elle est à l'écran
+      const position = new DOMMatrix(getComputedStyle(feuille).transform).m42;
+      feuille.getAnimations().forEach((animation) => animation.cancel());
+      // (on garde le point de départ du doigt : les premiers pixels, avant que le geste soit reconnu, comptent)
+      geste.y0 -= position;
+      geste.dy += position;
     }
-    const y = geste.dy > 0 ? geste.dy : geste.dy * 0.2;
-    feuille.style.transform = `translateY(${y}px)`;
-    feuille.style.setProperty('--voile', String(Math.max(0.2, 1 - y / 500))); // le fond s'éclaircit en tirant
+    // Vitesse sur les derniers instants du geste (pas depuis le début) : un petit coup sec final compte
+    const maintenant = evenement.timeStamp; // l'heure du mouvement lui-même, pas celle où on le traite
+    geste.echantillons.push({ y: evenement.clientY, t: maintenant });
+    while (geste.echantillons.length > 2 && maintenant - geste.echantillons[0].t > 100) geste.echantillons.shift();
+    // Un seul dessin par image : on garde la dernière position et on l'applique au prochain rafraîchissement
+    geste.y = geste.dy > 0 ? geste.dy : geste.dy * 0.2;
+    if (!geste.image) {
+      geste.image = requestAnimationFrame(() => {
+        if (!geste) return;
+        geste.image = 0;
+        feuille.style.transform = `translateY(${geste.y}px)`;
+      });
+    }
   });
   const fin = (evenement) => {
     if (!geste || evenement.pointerId !== geste.id) return;
-    const { dy, actif, t0 } = geste;
+    const { dy, y, actif, echantillons, image } = geste;
     geste = null;
+    feuilleTiree = false;
+    if (image) cancelAnimationFrame(image);
     if (!actif) return;
     ignorerClicJusqua = performance.now() + 400;
-    const vitesse = dy / Math.max(1, performance.now() - t0); // en px par milliseconde
-    feuille.style.removeProperty('--voile');
-    if (dy > 130 || vitesse > 0.8) fermerFeuille(Math.max(0, dy));
-    else animerRessort(feuille, dy > 0 ? dy : dy * 0.2, 0, (y) => ({ transform: `translateY(${y}px)` }), { raideur: 340, amorti: 26 });
+    feuille.style.transform = `translateY(${y}px)`; // la dernière position, même si son image n'a pas été dessinée
+    // Le lâcher compte aussi : un doigt resté immobile avant de se lever n'a plus d'élan
+    echantillons.push({ y: evenement.clientY, t: evenement.timeStamp });
+    while (echantillons.length > 2 && evenement.timeStamp - echantillons[0].t > 100) echantillons.shift();
+    const premier = echantillons[0];
+    const dernier = echantillons[echantillons.length - 1];
+    const vitesse = premier && dernier && dernier.t > premier.t ? (dernier.y - premier.y) / (dernier.t - premier.t) : 0; // px par ms
+    if ((dy > 130 && vitesse > -0.2) || vitesse > 0.5) fermerFeuille(Math.max(0, y));
+    else animerRessort(feuille, y, 0, (v) => ({ transform: `translateY(${v}px)` }), { raideur: 340, amorti: 26 });
   };
   feuille.addEventListener('pointerup', fin);
   feuille.addEventListener('pointercancel', fin);
@@ -307,11 +336,12 @@ const dialogue = document.getElementById('dialogue');
 // qu'on avait défilé (top: -y). Visuellement rien ne bouge, mais la page n'a plus rien à faire défiler :
 // ni au doigt, ni à deux doigts, ni sur sa lancée, ni par rebond. À la fermeture, on la remet en place
 // et on redéfile exactement au même endroit.
-// Un MutationObserver suit la classe « feuille-ouverte » du body et l'attribut open de la confirmation :
-// le verrou suit donc toutes les façons d'ouvrir ou de fermer, sans toucher aux animations.
+// Un MutationObserver suit l'attribut open de la feuille et de la confirmation : le verrou suit donc toutes
+// les façons d'ouvrir ou de fermer. La feuille ne perd « open » qu'une fois tout en bas : la page n'est
+// remise en place qu'après la descente (la remettre pendant coûterait une image et ferait saccader).
 let verrou = null; // { x, y } : la position de défilement à rétablir, ou null si la page est libre
 function majVerrou() {
-  const doitVerrouiller = document.body.classList.contains('feuille-ouverte') || dialogue.open;
+  const doitVerrouiller = feuille.open || dialogue.open;
   const corpsPage = document.body;
   if (doitVerrouiller && !verrou) {
     verrou = { x: window.scrollX, y: window.scrollY };
@@ -326,7 +356,7 @@ function majVerrou() {
   }
 }
 const observateurVerrou = new MutationObserver(majVerrou);
-observateurVerrou.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+observateurVerrou.observe(feuille, { attributes: true, attributeFilter: ['open'] });
 observateurVerrou.observe(dialogue, { attributes: true, attributeFilter: ['open'] });
 
 /**
