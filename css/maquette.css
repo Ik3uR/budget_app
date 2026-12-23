@@ -626,3 +626,39 @@ body:has(#fleches-mois:not([hidden])) .barre-titre { text-align: left; padding-l
 .categorie-choisie__changer svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 /* La grille qui s'efface se place en position absolue dans le formulaire (le reste remonte en glissant) */
 .formulaire--transaction { position: relative; }
+
+/* ----- 22. Saisie : montant centré et plus grand, sélecteur de type en couleur ----- */
+/* Texte invisible qui sert à mesurer la largeur exacte du nombre (voir creerChampMontant) */
+.montant-saisie { position: relative; }
+.montant-saisie__mesure {
+  position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; white-space: pre;
+  font: inherit; letter-spacing: inherit; font-variant-numeric: tabular-nums;
+}
+/* Le montant : plus grand, centré, avec le même espace au-dessus (sélecteur) et en dessous (« Catégorie ») */
+.formulaire--transaction .champ-montant { margin: 20px 0 20px; }
+.formulaire--transaction .montant-saisie { font-size: 3.5rem; line-height: 1; gap: 6px; }
+.formulaire--transaction .montant-saisie__devise { font-size: 2rem; }
+.formulaire--transaction .champ-montant + .info-frais { margin-top: -10px; }
+.formulaire--transaction .feuille__etiquette { margin-top: 0; }
+
+/* Sélecteur Dépense / Revenu / Épargne : piste plus haute, une icône par type,
+   et un curseur de la couleur du type (rose, vert, or) qui glisse et change de teinte */
+.segment--types { --teinte: var(--rose); height: 46px; margin-top: 6px; padding: 4px; border-radius: 23px; }
+.segment--types[data-type="revenu"] { --teinte: var(--vert); }
+.segment--types[data-type="epargne"] { --teinte: #d9a43a; }
+.segment--types label { display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 19px; font-size: 0.9375rem; }
+.segment--types label svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.segment--types input:checked + label,
+:root[data-theme="dark"] .segment--types input:checked + label { color: #fff; }
+.segment--types input:checked + label svg { transform: scale(1.12); }
+.segment--types .segment__curseur,
+:root[data-theme="dark"] .segment--types .segment__curseur {
+  border-radius: 19px;
+  /* couleur de fond + reflet fixe par-dessus : seule la couleur change, donc elle peut glisser en douceur */
+  background-color: var(--teinte); background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--teinte) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: background-color 0.35s, box-shadow 0.35s;
+}
+.segment--types input:focus-visible + label { outline: 2px solid var(--teinte); outline-offset: 2px; }
+/* (une règle plus ancienne de style.css remettait un fond blanc sur le libellé choisi, par-dessus le curseur coloré) */
+:root .segment.segment--types:not(.segment--onglets) input:checked + label { background: none; box-shadow: none; border: 0; color: #fff; }

@@ -65,15 +65,24 @@ function creerChampMontant(valeurInitiale, autofocus, { id = 'champ-montant', li
     value: valeurInitiale,
     autofocus,
   });
-  // Largeur ≈ nombre de caractères × largeur d'un chiffre (chiffres à chasse fixe, voir le CSS)
-  const ajuster = () => { champ.style.width = `${Math.max(champ.value.length, 4) * 0.62 + 0.2}em`; };
+  // Largeur du champ = largeur réelle du texte : on écrit le même texte dans un <span> invisible, de même
+  // police, et on mesure. Ainsi « 28,90 € » est vraiment centré (une estimation laissait un vide à gauche).
+  const mesure = creer('span', { class: 'montant-saisie__mesure', 'aria-hidden': 'true' });
+  const ajuster = () => {
+    mesure.textContent = champ.value || champ.placeholder;
+    if (mesure.isConnected) champ.style.width = `${Math.ceil(mesure.getBoundingClientRect().width) + 2}px`;
+    else champ.style.width = `${Math.max(champ.value.length, 4) * 0.62 + 0.2}em`; // avant l'affichage : estimation
+  };
   champ.addEventListener('input', ajuster);
   ajuster();
+  requestAnimationFrame(ajuster); // une fois la feuille affichée, la vraie mesure
+  if (document.fonts?.ready) document.fonts.ready.then(ajuster); // et quand la police est chargée
   return creer('div', { class: 'champ-montant' },
     creer('label', { class: etiquetteVisible ? 'champ__label champ-montant__label' : 'visuellement-cache', for: id }, libelle),
     creer('div', { class: 'montant-saisie' },
       champ,
-      creer('span', { class: 'montant-saisie__devise', 'aria-hidden': 'true' }, '€')),
+      creer('span', { class: 'montant-saisie__devise', 'aria-hidden': 'true' }, '€'),
+      mesure),
   );
 }
 
@@ -242,12 +251,20 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
   saisie.setAttribute('inputmode', 'none');
   const selecteurType = creerSelecteurType(famille);
   selecteurType.classList.add('segment--feuille');
-  // Le curseur blanc qui glisse sous le type choisi (comme le choix du thème)
+  // Le curseur qui glisse sous le type choisi, teinté de la couleur du type (rose, vert, or),
+  // et une petite icône devant chaque mot : flèche qui sort (dépense), qui entre (revenu), pièces (épargne)
+  selecteurType.classList.add('segment--types');
+  selecteurType.dataset.type = famille;
   selecteurType.prepend(creer('span', { class: 'segment__curseur', 'aria-hidden': 'true' }));
-  // Le signe devant le montant : « − » pour une dépense ou un versement, « + » pour un revenu ou un retrait
-  const signe = creer('span', { class: 'saisie__signe', 'aria-hidden': 'true' });
-  champMontant.querySelector('.montant-saisie').prepend(signe);
-  const majSigne = () => { signe.textContent = ['revenu', 'retrait'].includes(typeSaisi(formulaire)) ? '+' : '−'; };
+  const ICONES_TYPES = {
+    depense: ['M7 17L17 7', 'M9 7h8v8'],
+    revenu: ['M17 7L7 17', 'M15 17H7V9'],
+    epargne: ['M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z', 'M4 7v5c0 1.7 3.6 3 8 3s8-1.3 8-3V7', 'M4 12v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5'], // pile de pièces
+  };
+  for (const label of selecteurType.querySelectorAll('label')) {
+    const type = label.htmlFor.replace('type-', '');
+    if (ICONES_TYPES[type]) label.prepend(icone(...ICONES_TYPES[type]));
+  }
   // Le bouton du bas reste pour le clavier et les lecteurs d'écran ; à l'écran, on valide avec le ✓ rose de l'en-tête
   boutonValider.classList.add('visuellement-cache');
   const formulaire = creer('form', { class: 'formulaire formulaire--transaction', novalidate: true },
@@ -268,7 +285,6 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
       modification && creer('button', { type: 'button', class: 'bouton bouton--contour-danger bouton--plein', 'data-action': 'supprimer' }, 'Supprimer'),
     ),
   );
-  majSigne();
 
   /* --- La grille des catégories se replie une fois la catégorie choisie ---
      La grille de 3 lignes pousse le pavé tout en bas : sur téléphone, on ne voyait plus le montant en tapant.
@@ -377,6 +393,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     // Type ou catégorie : des blocs changent de hauteur ; on note leurs positions pour qu'ils glissent (FLIP)
     const photo = name === 'type' || name === 'categorie' ? photographier() : null;
     if (name === 'type') {
+      selecteurType.dataset.type = value; // le curseur change de couleur en glissant
       placerCurseurSegment(selecteurType);
       const grille = creerPastilles(categories, value, categorieParDefaut(value));
       formulaire.querySelector('#pastilles').replaceWith(grille);
@@ -391,8 +408,7 @@ export function ouvrirFormulaireTransaction({ categories, pea = null, transactio
     if (name === 'type' || name === 'sens') {
       boutonValider.textContent = libelleBouton(modification, typeSaisi(formulaire));
       document.getElementById('feuille-titre').textContent = titreFeuille(modification, typeSaisi(formulaire));
-      majSigne();
-    }
+        }
     if (name === 'categorie') {
       // Nouvelle catégorie : ses propres sous-catégories apparaissent (en glissant depuis le haut)
       // L'icône choisie rebondit ; les sous-catégories arrivent une à une, de la gauche
