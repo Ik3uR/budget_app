@@ -78,7 +78,22 @@ function rendreEnTete() {
   document.getElementById('bouton-reglages').setAttribute('aria-pressed', String(etat.ecran === 'reglages'));
   // Les flèches des mois n'ont de sens que sur les écrans qui dépendent du mois
   document.getElementById('fleches-mois').hidden = !['accueil', 'historique', 'budgets'].includes(etat.ecran);
+  ajusterGrandTitre();
 }
+
+// Le grand titre partage sa ligne avec les boutons ronds du haut. Un titre trop long (« Septembre 2027 »
+// sur un petit iPhone) rapetisse juste assez pour tenir, au lieu d'être coupé par « … ».
+function ajusterGrandTitre() {
+  const titre = document.getElementById('grand-titre');
+  titre.style.fontSize = '';
+  const style = getComputedStyle(titre);
+  const marges = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const place = titre.clientWidth - marges;
+  const besoin = titre.scrollWidth - marges;
+  if (besoin > place && place > 0) titre.style.fontSize = `${Math.max(22, Math.floor(parseFloat(style.fontSize) * place / besoin))}px`;
+}
+window.addEventListener('resize', ajusterGrandTitre);
+document.fonts?.ready.then(ajusterGrandTitre); // la police chargée peut changer la largeur du titre
 
 // Fonctions de rendu de chaque écran
 const RENDUS = {

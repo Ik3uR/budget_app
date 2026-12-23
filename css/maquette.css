@@ -697,3 +697,21 @@ html:has(body.feuille-ouverte) { overscroll-behavior: none; }
    Ils restent masqués jusqu'à la fin de la descente, puis reviennent en fondu, déjà à leur place. */
 body.feuille-se-ferme :is(.barre-titre, .bord-haut) { visibility: hidden; }
 body.feuille-se-ferme :is(.profil, .fleches-mois) { opacity: 0; pointer-events: none; }
+
+/* ----- 26. En-tête compact : titre à la hauteur des flèches, plus de puces des mois, recherche discrète ----- */
+/* Le grand titre est sur la même ligne que les boutons ronds du haut (centré sur eux : 40 px de haut,
+   à 12 px du haut de l'écran), et laisse leur place à droite. */
+.grand-titre {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-right: 70px; /* la roue des réglages */
+  line-height: 40px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body:has(#fleches-mois:not([hidden])) .grand-titre { padding-right: 160px; } /* flèches + roue */
+/* Le mois affiché, rappelé en petit sous le titre (Historique, Budgets) */
+.repere-mois { margin: 2px 0 14px; font-size: 0.9375rem; font-weight: 600; color: var(--texte-2); }
+/* La loupe : une puce ronde, en tête des filtres */
+.puce--loupe { flex: none; width: 40px; padding: 0; display: grid; place-items: center; }
+.puce--loupe svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.puce--loupe[aria-expanded="true"] { color: var(--texte); box-shadow: inset 0 0 0 1.5px var(--texte-2); }
+.recherche[hidden] { display: none; }

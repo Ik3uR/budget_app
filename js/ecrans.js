@@ -66,19 +66,6 @@ export function nomMoisPuce(mois, moisCourant) {
   return mois.slice(0, 4) === moisCourant.slice(0, 4) ? nom : `${nom} ${mois.slice(0, 4)}`;
 }
 
-// Les mois proposés en puces : du premier mois avec une transaction (au plus 11 mois avant) jusqu'au mois prochain,
-// en gardant toujours le mois affiché
-function moisProposes(donnees, mois, moisCourant) {
-  let premier = decalerMois(moisCourant, -2);
-  for (const t of donnees.transactions) if (t.date.slice(0, 7) < premier) premier = t.date.slice(0, 7);
-  if (premier < decalerMois(moisCourant, -11)) premier = decalerMois(moisCourant, -11);
-  if (mois < premier) premier = mois;
-  const dernier = mois > decalerMois(moisCourant, 1) ? mois : decalerMois(moisCourant, 1);
-  const liste = [];
-  for (let m = premier; m <= dernier; m = decalerMois(m, 1)) liste.push(m);
-  return liste;
-}
-
 // Rangée de puces qui défile ; un « curseur » noir glisse derrière la puce choisie (placé par animations.js)
 function rangeePuces(classe, libelle, puces) {
   return creer('div', { class: `puces puces--curseur ${classe}`, role: 'group', 'aria-label': libelle },
@@ -86,15 +73,17 @@ function rangeePuces(classe, libelle, puces) {
     puces);
 }
 
-// Puces des mois (Accueil, Historique, Budgets) ; si le mois commence un autre jour que le 1er, ses dates en dessous
-function pucesMois(donnees, mois, moisCourant, actions) {
-  return [
-    rangeePuces('puces--mois', 'Choisir le mois', moisProposes(donnees, mois, moisCourant).map((m) => creer('button', {
-      type: 'button', class: 'puce', 'aria-pressed': String(m === mois), onclick: () => actions.allerAuMois(m),
-    }, nomMoisPuce(m, moisCourant)))),
-    estPeriodeDecalee(mois, donnees.debutsMois) && creer('p', { class: 'astuce' },
-      `Du ${dateCourte(debutPeriode(mois, donnees.debutsMois))} au ${dateCourte(finPeriode(mois, donnees.debutsMois))}`),
-  ];
+// Repère du mois affiché, sous le grand titre (Accueil, Historique, Budgets).
+// On change de mois avec les flèches en haut de l'écran (ou en glissant la carte de l'accueil) :
+// la rangée de puces des mois a été retirée, elle prenait toute une ligne.
+// avecNom : l'écran ne montre pas le mois dans son titre (Historique, Budgets), on le rappelle en petit.
+// Si le mois commence un autre jour que le 1er, on ajoute ses dates.
+function repereMois(donnees, mois, moisCourant, avecNom) {
+  const dates = estPeriodeDecalee(mois, donnees.debutsMois)
+    ? `du ${dateCourte(debutPeriode(mois, donnees.debutsMois))} au ${dateCourte(finPeriode(mois, donnees.debutsMois))}`
+    : '';
+  const texte = avecNom ? [nomMoisPuce(mois, moisCourant), dates].filter(Boolean).join(' · ') : majuscule(dates);
+  return texte && creer('p', { class: 'repere-mois' }, texte);
 }
 
 // Titre de section ; couleur : en rose (la couleur du logo)
@@ -373,7 +362,7 @@ export function rendreAccueil(conteneur, { donnees, mois, moisCourant, discret, 
   const categorie = indexerCategories(donnees.categories);
   const parCategorie = new Map(calculerTotalParCategorie(duMois, 'depense').map((t) => [t.categorieId, t.total]));
   remplir(conteneur,
-    pucesMois(donnees, mois, moisCourant, actions),
+    repereMois(donnees, mois, moisCourant, false),
     vitrine(totaux, mois, cumul, discret, actions),
     creer('p', { class: 'astuce' }, 'Glisse la carte sur le côté pour changer de mois'),
     carteNouveauMois(donnees, mois, moisCourant, actions),
@@ -445,12 +434,16 @@ function groupeJour(groupe, categorie, actions) {
 }
 
 // Puces de filtre : « Toutes » puis les catégories utilisées
-function pucesFiltre(categories, filtre, actions) {
+// loupe : le petit bouton rond de recherche, placé en tête de la rangée (voir rendreHistorique)
+function pucesFiltre(categories, filtre, actions, loupe) {
   const puce = (id, contenu) => creer('button', {
     type: 'button', class: 'puce', 'aria-pressed': String(filtre === id), onclick: () => actions.changerFiltre(id),
   }, contenu);
-  return rangeePuces('puces--filtre', 'Filtrer par catégorie',
-    [puce(null, 'Toutes'), ...categories.map((c) => puce(c.id, [iconeDeCategorie(c, 22), ` ${c.nom}`]))]);
+  return rangeePuces('puces--filtre', 'Filtrer par catégorie', [
+    loupe,
+    categories.length > 0 && puce(null, 'Toutes'),
+    ...categories.map((c) => puce(c.id, [iconeDeCategorie(c, 22), ` ${c.nom}`])),
+  ]);
 }
 
 // Le bilan du mois en haut de l'historique : dépensé, reçu, nombre de transactions
@@ -465,14 +458,29 @@ function bilan(duMois) {
     case_('Transactions', compte('h-nb', duMois.length, 'entier', String(duMois.length))));
 }
 
-// Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), bilan, filtres, jours
+// Écran Historique : mois, recherche (notes et sous-catégories de tous les mois), bilan, filtres, jours.
+// La recherche est discrète : une petite loupe ronde en tête de la rangée des filtres. La toucher fait
+// apparaître le champ (et place le curseur dedans) ; un champ vidé qu'on quitte disparaît de nouveau.
 export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre, recherche, actions }) {
   // Les résultats sont dans leur propre zone : en tapant, on ne redessine qu'elle (le champ garde le focus)
   const resultats = creer('div', { class: 'historique__resultats' });
-  const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions));
+  const loupe = () => creer('button', {
+    type: 'button', class: 'puce puce--loupe', 'aria-label': 'Rechercher dans les notes',
+    'aria-expanded': String(!zone.hidden), 'aria-controls': 'champ-recherche',
+    // Appuyer sur la loupe ne doit pas faire quitter le champ (il se refermerait avant le clic)
+    onpointerdown: (evenement) => evenement.preventDefault(),
+    onclick: () => {
+      if (zone.hidden) { zone.hidden = false; champ.focus(); } else if (!champ.value.trim()) zone.hidden = true;
+      else champ.focus();
+      majLoupe();
+    },
+  }, trait('loupe'));
+  const majLoupe = () => resultats.querySelector('.puce--loupe')?.setAttribute('aria-expanded', String(!zone.hidden));
+  const afficher = (texte) => remplir(resultats, contenuHistorique(donnees, mois, filtre, texte, actions, loupe()));
   const champ = creer('input', {
     type: 'search',
-    placeholder: 'Rechercher dans les notes',
+    id: 'champ-recherche',
+    placeholder: 'Recherche',
     'aria-label': 'Rechercher dans les notes et les sous-catégories de tous les mois',
     enterkeyhint: 'search',
     autocomplete: 'off',
@@ -483,9 +491,12 @@ export function rendreHistorique(conteneur, { donnees, mois, moisCourant, filtre
       cascade(resultats.querySelectorAll(':scope > section'), 30); // les résultats arrivent en cascade
     },
   });
+  champ.addEventListener('blur', () => { if (!champ.value.trim()) { zone.hidden = true; majLoupe(); } });
+  const zone = creer('label', { class: 'recherche recherche--verre verre' }, trait('loupe'), champ);
+  zone.hidden = recherche.trim() === ''; // ouverte d'office si une recherche est en cours
   remplir(conteneur,
-    pucesMois(donnees, mois, moisCourant, actions),
-    creer('label', { class: 'recherche recherche--verre verre' }, trait('loupe'), champ),
+    repereMois(donnees, mois, moisCourant, true),
+    zone,
     resultats);
   afficher(recherche);
 }
@@ -496,7 +507,7 @@ function nomsSousCategories(categories) {
 }
 
 // Contenu sous le champ : sans recherche, le mois affiché (bilan, filtres, jours) ; avec une recherche, tous les mois
-function contenuHistorique(donnees, mois, filtre, texte, actions) {
+function contenuHistorique(donnees, mois, filtre, texte, actions, loupe) {
   const categorie = indexerCategories(donnees.categories);
   const enRecherche = texte.trim() !== '';
   const duMois = transactionsDuMois(donnees.transactions, mois, donnees.debutsMois);
@@ -515,7 +526,7 @@ function contenuHistorique(donnees, mois, filtre, texte, actions) {
     enRecherche
       ? creer('p', { class: 'astuce', role: 'status' }, `${visibles.length} ${visibles.length > 1 ? 'résultats' : 'résultat'} dans tous les mois`)
       : bilan(duMois),
-    utilisees.length > 0 && pucesFiltre(utilisees, filtreActif, actions),
+    pucesFiltre(utilisees, filtreActif, actions, loupe), // (avec la loupe, même sans catégorie à filtrer)
     vide,
     grouperParJour(visibles).map((g) => groupeJour(g, categorie, actions)),
     visibles.length > 0 && creer('p', { class: 'note-bas' }, 'Glisse une ligne vers la gauche pour la supprimer.'),
@@ -558,7 +569,7 @@ export function rendreBudgets(conteneur, { donnees, mois, moisCourant, actions }
   const sansPlafond = depenses.filter((c) => !donnees.budgets[c.id])
     .sort((a, b) => (parCategorie.get(b.id) ?? 0) - (parCategorie.get(a.id) ?? 0));
   remplir(conteneur,
-    pucesMois(donnees, mois, moisCourant, actions),
+    repereMois(donnees, mois, moisCourant, true),
     section('Budget global'),
     produitBudget(donnees, totaux, mois, moisCourant, actions, {
       surtitre: majuscule(nomDuMoisSeul(mois)), seul: true, cle: 'budgets',
