@@ -193,7 +193,10 @@ document.addEventListener('touchstart', (evenement) => {
   dernierToucher = { x: t.clientX, y: t.clientY };
 }, { passive: true });
 document.addEventListener('touchmove', (evenement) => {
-  if (!feuille.open || !dernierToucher || evenement.touches.length > 1) return;
+  const ouverte = feuille.open || dialogue.open;
+  if (!ouverte || !dernierToucher) return;
+  // Deux doigts ou plus (glisser, pincer) : rien à faire défiler dans la feuille, on bloque tout
+  if (evenement.touches.length > 1) { if (evenement.cancelable) evenement.preventDefault(); return; }
   const t = evenement.touches[0];
   const dx = t.clientX - dernierToucher.x; // > 0 : le doigt va vers la droite
   const dy = t.clientY - dernierToucher.y; // > 0 : le doigt descend (le contenu remonte vers son début)
@@ -206,7 +209,7 @@ document.addEventListener('touchmove', (evenement) => {
 function peutDefiler(cible, dx, dy) {
   if (cible.closest?.('input[type="range"]')) return true; // un curseur se règle au doigt
   const horizontal = Math.abs(dx) > Math.abs(dy);
-  for (let el = cible; el && el !== feuille; el = el.parentElement) {
+  for (let el = cible; el && el.tagName !== 'DIALOG'; el = el.parentElement) { // on s'arrête au bord de la feuille
     const style = getComputedStyle(el);
     if (horizontal) {
       if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1) {
@@ -298,6 +301,33 @@ brancherGlissementFeuille();
 /* ===================== Confirmation (remplace confirm()) ===================== */
 
 const dialogue = document.getElementById('dialogue');
+
+/* ===================== Page derrière épinglée tant qu'une feuille ou une confirmation est ouverte ===================== */
+// Méthode la plus sûre sur iPhone : le <body> passe en position: fixed, décalé vers le haut d'autant
+// qu'on avait défilé (top: -y). Visuellement rien ne bouge, mais la page n'a plus rien à faire défiler :
+// ni au doigt, ni à deux doigts, ni sur sa lancée, ni par rebond. À la fermeture, on la remet en place
+// et on redéfile exactement au même endroit.
+// Un MutationObserver suit la classe « feuille-ouverte » du body et l'attribut open de la confirmation :
+// le verrou suit donc toutes les façons d'ouvrir ou de fermer, sans toucher aux animations.
+let verrou = null; // { x, y } : la position de défilement à rétablir, ou null si la page est libre
+function majVerrou() {
+  const doitVerrouiller = document.body.classList.contains('feuille-ouverte') || dialogue.open;
+  const corpsPage = document.body;
+  if (doitVerrouiller && !verrou) {
+    verrou = { x: window.scrollX, y: window.scrollY };
+    corpsPage.dataset.verrou = '';
+    Object.assign(corpsPage.style, { position: 'fixed', top: `${-verrou.y}px`, left: '0', right: '0' });
+  } else if (!doitVerrouiller && verrou) {
+    const { x, y } = verrou;
+    verrou = null;
+    for (const propriete of ['position', 'top', 'left', 'right']) corpsPage.style.removeProperty(propriete);
+    delete corpsPage.dataset.verrou;
+    window.scrollTo({ left: x, top: y, behavior: 'instant' }); // instantané : pas de défilement animé
+  }
+}
+const observateurVerrou = new MutationObserver(majVerrou);
+observateurVerrou.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+observateurVerrou.observe(dialogue, { attributes: true, attributeFilter: ['open'] });
 
 /**
  * Affiche une boîte de confirmation et renvoie une Promise<boolean>.

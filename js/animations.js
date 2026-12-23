@@ -367,6 +367,8 @@ export function suivreTitre() {
   const barre = document.getElementById('barre-titre');
   const bord = document.querySelector('.bord-haut');
   const maj = () => {
+    // Page épinglée sous une feuille (voir ui.js) : scrollY vaut 0 le temps de l'épinglage, on ne bouge rien
+    if (document.body.hasAttribute('data-verrou')) return;
     const y = window.scrollY;
     const p = Math.min(1, Math.max(0, (y - 14) / 36)); // 0 en haut, 1 une fois le titre passé
     titre.style.opacity = String(1 - p);
