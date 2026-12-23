@@ -182,6 +182,44 @@ export function fermerFeuille(depuisY = 0) {
   }, depuisY);
 }
 
+// Fond figé tant qu'une feuille est ouverte.
+// Sur iPhone, un glissement vertical sur la feuille, quand elle n'a rien à faire défiler (ou qu'elle est
+// déjà tout en haut / tout en bas), « traverse » la feuille et fait défiler la page derrière.
+// On regarde donc chaque mouvement du doigt : si un élément de la feuille peut encore défiler dans ce
+// sens-là (son contenu, une rangée de puces à l'horizontale…), on le laisse faire ; sinon on bloque le geste.
+let dernierToucher = null;
+document.addEventListener('touchstart', (evenement) => {
+  const t = evenement.touches[0];
+  dernierToucher = { x: t.clientX, y: t.clientY };
+}, { passive: true });
+document.addEventListener('touchmove', (evenement) => {
+  if (!feuille.open || !dernierToucher || evenement.touches.length > 1) return;
+  const t = evenement.touches[0];
+  const dx = t.clientX - dernierToucher.x; // > 0 : le doigt va vers la droite
+  const dy = t.clientY - dernierToucher.y; // > 0 : le doigt descend (le contenu remonte vers son début)
+  dernierToucher = { x: t.clientX, y: t.clientY };
+  if (peutDefiler(evenement.target, dx, dy)) return;
+  if (evenement.cancelable) evenement.preventDefault();
+}, { passive: false });
+
+// Un élément entre le doigt et la feuille peut-il encore défiler dans le sens du geste ?
+function peutDefiler(cible, dx, dy) {
+  if (cible.closest?.('input[type="range"]')) return true; // un curseur se règle au doigt
+  const horizontal = Math.abs(dx) > Math.abs(dy);
+  for (let el = cible; el && el !== feuille; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (horizontal) {
+      if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1) {
+        if (dx > 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+      }
+    } else if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+      if (dy > 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+    }
+  }
+  // Un geste horizontal sur rien de défilable ne fait pas bouger la page : on le laisse (gestes maison)
+  return horizontal;
+}
+
 // Le ✓ de l'en-tête envoie le formulaire de la feuille (comme son bouton principal)
 document.getElementById('feuille-valider').addEventListener('click', () => {
   document.getElementById('feuille-corps').querySelector('form')?.requestSubmit();
